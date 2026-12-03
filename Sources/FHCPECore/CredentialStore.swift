@@ -44,7 +44,7 @@ public struct CredentialStore: Sendable {
         guard status == errSecItemNotFound else { throw KeychainError(status: status) }
         var item = query
         item[kSecValueData as String] = data
-        item[kSecAttrLabel as String] = "FiberHome CPE Manager 管理后台连接"
+        item[kSecAttrLabel as String] = L10n.t("FiberHome CPE Manager 管理后台连接", "FiberHome CPE Manager Admin Connection")
         let added = keychain.add(item)
         guard added == errSecSuccess else { throw KeychainError(status: added) }
     }
@@ -90,10 +90,15 @@ public struct KeychainError: Error, LocalizedError, Sendable {
     public init(status: OSStatus) { self.status = status }
     public var errorDescription: String? {
         switch status {
-        case errSecUserCanceled: "钥匙串访问已取消，请手动输入连接密码。"
+        case errSecUserCanceled:
+            L10n.t("钥匙串访问已取消，请手动输入连接密码。",
+                   "Keychain access was canceled. Enter the password manually.")
         case errSecAuthFailed, errSecInteractionNotAllowed:
-            "当前应用无法静默访问已保存的密码，请手动输入。重新签名的开发构建可能需要重新授权。"
-        default: "钥匙串访问失败（\(status)），当前连接仍可使用；密码未保存。"
+            L10n.t("当前应用无法静默访问已保存的密码，请手动输入。重新签名的开发构建可能需要重新授权。",
+                   "Cannot access the saved password silently. Enter it manually; re-signed builds may need re-authorization.")
+        default:
+            L10n.t("钥匙串访问失败（\(status)），当前连接仍可使用；密码未保存。",
+                   "Keychain error (\(status)). The current connection still works; password was not saved.")
         }
     }
 }

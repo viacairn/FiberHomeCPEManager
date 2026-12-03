@@ -18,18 +18,39 @@ public enum SMSThreadMerge {
                 // reused firmware node with different contents/time) still starts unread.
                 let read = localThread.messages.filter { $0.isRead && !$0.isSent }
                 result[index] = settingRead(true, for: read, in: result[index])
-                for message in pending where !result[index].messages.contains(where: {
-                    $0.isSent && $0.body == message.body && isConfirmed(localDate: message.date, deviceDate: $0.date)
-                }) {
-                    result[index].messages.append(message)
+                var matchedDeviceIndices = Set<Int>()
+                let deviceCount = result[index].messages.count
+                for message in pending {
+                    if let matchIndex = (0..<deviceCount).first(where: { deviceIdx in
+                        !matchedDeviceIndices.contains(deviceIdx)
+                            && result[index].messages[deviceIdx].isSent
+                            && result[index].messages[deviceIdx].body == message.body
+                            && isConfirmed(localDate: message.date, deviceDate: result[index].messages[deviceIdx].date)
+                    }) {
+                        matchedDeviceIndices.insert(matchIndex)
+                    } else {
+                        result[index].messages.append(message)
+                    }
                 }
-                result[index].messages.sort { $0.date < $1.date }
+                result[index].messages.sort { sortableDateKey($0.date) < sortableDateKey($1.date) }
             } else if !pending.isEmpty {
-                result.append(localThread)
+                result.append(SMSThread(phone: localThread.phone, messages: pending))
             }
         }
-        result.sort { ($0.lastMessage?.date ?? "") > ($1.lastMessage?.date ?? "") }
+        result.sort {
+            let leftDate = sortableDateKey($0.lastMessage?.date ?? "")
+            let rightDate = sortableDateKey($1.lastMessage?.date ?? "")
+            if leftDate != rightDate { return leftDate > rightDate }
+            return $0.phone < $1.phone
+        }
         return result
+    }
+
+    /// Maps empty strings and undated `"—"` placeholders to `""` so they always sort earlier
+    /// than real timestamps.
+    static func sortableDateKey(_ date: String) -> String {
+        let trimmed = date.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed.isEmpty || trimmed == "—") ? "" : trimmed.replacingOccurrences(of: "-", with: "/")
     }
 
     /// Updates only the received messages included in one mark-read write. The same
@@ -54,13 +75,19 @@ public enum SMSThreadMerge {
     /// an older sent message with the same body (e.g. a previous "流量查询") from prematurely
     /// swallowing a freshly sent bubble.
     private static func isConfirmed(localDate: String, deviceDate: String) -> Bool {
-        let localNorm = localDate.replacingOccurrences(of: "-", with: "/")
-        let deviceNorm = deviceDate.replacingOccurrences(of: "-", with: "/")
-        if deviceNorm >= localNorm { return true }
-        guard let localTime = parseDate(localNorm), let deviceTime = parseDate(deviceNorm) else {
-            return true
+        let localNorm = localDate.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "-", with: "/")
+        let deviceNorm = deviceDate.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "-", with: "/")
+        if deviceNorm.isEmpty || deviceNorm == "—" { return false }
+        let localTime = parseDate(localNorm)
+        let deviceTime = parseDate(deviceNorm)
+        if let localTime, let deviceTime {
+            return deviceTime.timeIntervalSince(localTime) >= -60
         }
-        return deviceTime.timeIntervalSince(localTime) >= -60
+        if localTime == nil && deviceTime == nil {
+            if localNorm.isEmpty || localNorm == "—" { return false }
+            return deviceNorm >= localNorm
+        }
+        return false
     }
 
     private static let posixCalendar: Calendar = {

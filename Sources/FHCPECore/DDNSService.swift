@@ -42,7 +42,7 @@ public struct DDNSInput: Sendable, Equatable {
     public init(wan: WANConnectionRef, provider: String, hostname: String,
                 username: String, password: String, enabled: Bool) {
         self.wan = wan
-        self.provider = provider
+        self.provider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
         self.hostname = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
         self.username = username.trimmingCharacters(in: .whitespacesAndNewlines)
         self.password = password
@@ -53,13 +53,22 @@ public struct DDNSInput: Sendable, Equatable {
 
     public var validationError: String? {
         if provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "请选择或填写 DDNS 服务商。"
+            return L10n.t("请选择或填写 DDNS 服务商。", "Select or enter a DDNS provider.")
         }
-        if hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "请填写域名或主机名。" }
-        if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "请填写 DDNS 用户名。" }
-        if password.isEmpty { return "请填写 DDNS 密码。" }
+        if hostname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return L10n.t("请填写域名或主机名。", "Enter a domain or hostname.")
+        }
+        if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return L10n.t("请填写 DDNS 用户名。", "Enter a DDNS username.")
+        }
+        if password.isEmpty {
+            return L10n.t("请填写 DDNS 密码。", "Enter a DDNS password.")
+        }
         if [provider, hostname, username, password].contains(where: { $0.count > 64 }) {
-            return "DDNS 服务商地址、域名、用户名和密码均不能超过 64 个字符。"
+            return L10n.t(
+                "DDNS 服务商地址、域名、用户名和密码均不能超过 64 个字符。",
+                "DDNS provider, hostname, username, and password must each be 64 characters or fewer."
+            )
         }
         return nil
     }
@@ -75,7 +84,9 @@ public struct DDNSService: Sendable {
 
     public func read() async throws -> [DDNSEntry] {
         let wans = try await WANDiscovery.connections(rpc)
-        guard !wans.isEmpty else { throw CPEError.unsupported("未找到可用的 WAN 连接。") }
+        guard !wans.isEmpty else {
+            throw CPEError.unsupported(L10n.t("未找到可用的 WAN 连接。", "No available WAN connection found."))
+        }
         var entries: [DDNSEntry] = []
         var skippedRows = 0
         for wan in wans {
@@ -83,7 +94,7 @@ public struct DDNSService: Sendable {
             entries += table.entries
             skippedRows += table.rowCount - table.entries.count
         }
-        FirmwareNodes.reportSkippedRows(skippedRows, table: "DDNS 表")
+        FirmwareNodes.reportSkippedRows(skippedRows, table: L10n.t("DDNS 表", "DDNS table"))
         return entries.sorted { $0.wan.id == $1.wan.id ? $0.index < $1.index : $0.wan.id < $1.wan.id }
     }
 
@@ -116,17 +127,29 @@ public struct DDNSService: Sendable {
         if let error = input.validationError { throw CPEError.unsupported(error) }
         let existing = try await readEntries(on: input.wan)
         guard existing.rowCount < Self.maxEntriesPerWAN else {
-            throw CPEError.unsupported("每个 WAN 最多可添加 \(Self.maxEntriesPerWAN) 条 DDNS 配置。")
+            throw CPEError.unsupported(L10n.t(
+                "每个 WAN 最多可添加 \(Self.maxEntriesPerWAN) 条 DDNS 配置。",
+                "Up to \(Self.maxEntriesPerWAN) DDNS entries are allowed per WAN."
+            ))
         }
         let index = try await FirmwareNodes(rpc: rpc).add(root: input.wan.ddnsRoot, key: "ddns")
-        try await write(input, index: index)
+        do {
+            try await write(input, index: index)
+        } catch {
+            if (error as? CPEError) != .authentication {
+                try? await FirmwareNodes(rpc: rpc).delete(root: input.wan.ddnsRoot, index: index)
+            }
+            throw error
+        }
         return try await read()
     }
 
     @discardableResult
     public func update(_ entry: DDNSEntry, with input: DDNSInput) async throws -> [DDNSEntry] {
         if let error = input.validationError { throw CPEError.unsupported(error) }
-        guard entry.wan.id == input.wan.id else { throw CPEError.unsupported("DDNS 条目所属 WAN 不一致。") }
+        guard entry.wan.id == input.wan.id else {
+            throw CPEError.unsupported(L10n.t("DDNS 条目所属 WAN 不一致。", "DDNS entry belongs to a different WAN."))
+        }
         guard entry.index > 0 else { throw CPEError.malformedResponse }
         try await write(input, index: entry.index)
         return try await read()

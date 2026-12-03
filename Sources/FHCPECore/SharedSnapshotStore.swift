@@ -23,21 +23,24 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     public var deviceCount: Int?
     public var updated: Date
     public var latency: String?
+    public var language: AppLanguage?
 
-    public init(state: State, model: String = "—", network: String = "—", uplinkTitle: String = "上行待确认",
+    public init(state: State, model: String = "—", network: String = "—", uplinkTitle: String = UplinkMode.unknown.title,
                 uplinkAvailable: Bool = false, signalBars: Int? = nil, downloadBps: Double? = nil,
                 uploadBps: Double? = nil, todayBytes: Double? = nil, monthBytes: Double? = nil,
-                deviceCount: Int? = nil, updated: Date = .now, latency: String? = nil) {
+                deviceCount: Int? = nil, updated: Date = .now, latency: String? = nil,
+                language: AppLanguage? = nil) {
         self.state = state; self.model = model; self.network = network; self.uplinkTitle = uplinkTitle
         self.uplinkAvailable = uplinkAvailable; self.signalBars = signalBars; self.downloadBps = downloadBps
         self.uploadBps = uploadBps; self.todayBytes = todayBytes; self.monthBytes = monthBytes
         self.deviceCount = deviceCount; self.updated = updated; self.latency = latency
+        self.language = language
     }
 
-    public static let unconfigured = WidgetSnapshot(state: .unconfigured)
-    public static let disconnected = WidgetSnapshot(state: .disconnected)
+    public static var unconfigured: WidgetSnapshot { WidgetSnapshot(state: .unconfigured, language: L10n.current) }
+    public static var disconnected: WidgetSnapshot { WidgetSnapshot(state: .disconnected, language: L10n.current) }
 
-    public init(snapshot: DeviceSnapshot, stale: Bool, latency: String? = nil) {
+    public init(snapshot: DeviceSnapshot, stale: Bool, latency: String? = nil, language: AppLanguage? = nil) {
         self.init(
             state: stale ? .stale : .connected,
             model: snapshot.model.isEmpty ? "—" : snapshot.model,
@@ -51,7 +54,8 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
             monthBytes: snapshot.monthBytes,
             deviceCount: snapshot.deviceCount,
             updated: snapshot.updated,
-            latency: latency
+            latency: latency,
+            language: language ?? L10n.current
         )
     }
 
@@ -71,15 +75,21 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
 public struct SharedSnapshotStore: Sendable {
     public static let appGroup = "group.local.fhcpem.app"
     public static let fileName = "widget-snapshot.json"
+    public static let languageFileName = "app-language.json"
 
     private let directory: URL?
     public init(appGroup: String = SharedSnapshotStore.appGroup) {
         directory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
     }
 
+    public init(directory: URL) {
+        self.directory = directory
+    }
+
     public var isAvailable: Bool { directory != nil }
 
     private var fileURL: URL? { directory?.appendingPathComponent(Self.fileName) }
+    private var languageFileURL: URL? { directory?.appendingPathComponent(Self.languageFileName) }
 
     public func write(_ snapshot: WidgetSnapshot) {
         guard let fileURL else { return }
@@ -87,8 +97,9 @@ public struct SharedSnapshotStore: Sendable {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(snapshot)
-            // `.atomic` prevents a widget refresh from reading a half-written file.
-            try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            // `.atomic` prevents a widget refresh from reading a half-written file, while
+            // staying readable by WidgetKit when the Mac is locked.
+            try data.write(to: fileURL, options: [.atomic])
         } catch {
             // Widget data is a convenience; failing to publish it must never interrupt
             // the authenticated session or surface a credential-adjacent error.
@@ -106,14 +117,27 @@ public struct SharedSnapshotStore: Sendable {
         guard let fileURL else { return }
         try? FileManager.default.removeItem(at: fileURL)
     }
+
+    public func writeLanguage(_ language: AppLanguage) {
+        guard let languageFileURL else { return }
+        if let data = try? JSONEncoder().encode(language) {
+            try? data.write(to: languageFileURL, options: [.atomic])
+        }
+    }
+
+    public func readLanguage() -> AppLanguage? {
+        guard let languageFileURL, let data = try? Data(contentsOf: languageFileURL) else { return nil }
+        return try? JSONDecoder().decode(AppLanguage.self, from: data)
+    }
 }
 
 /// Display preferences live in the app's own defaults. They are non-secret: menu-bar
-/// content choice and whether the user opted into remembering the connection.
+/// content choice, display language, and whether the user opted into remembering the connection.
 public struct Preferences: Sendable {
     public enum Key {
         public static let menuBarStyle = "menuBarStyle"
         public static let rememberConnection = "rememberConnection"
+        public static let language = "appLanguage"
     }
     /// `UserDefaults` is not `Sendable`, so the reference is wrapped rather than stored.
     private final class Box: @unchecked Sendable {
@@ -140,5 +164,37 @@ public struct Preferences: Sendable {
     public var rememberConnection: Bool {
         get { box.defaults.bool(forKey: Key.rememberConnection) }
         nonmutating set { box.defaults.set(newValue, forKey: Key.rememberConnection) }
+    }
+
+    /// Preferred display language (`system`, `zh-Hans`, or `en`).
+    public var language: AppLanguage {
+        get {
+            guard let raw = box.defaults.string(forKey: Key.language),
+                  let parsed = AppLanguage(rawValue: raw) else {
+                return .system
+            }
+            return parsed
+        }
+        nonmutating set {
+            box.defaults.set(newValue.rawValue, forKey: Key.language)
+            if box.defaults === UserDefaults.standard {
+                L10n.setLanguage(newValue)
+                SharedSnapshotStore().writeLanguage(newValue)
+            }
+        }
+    }
+
+    /// Reads the stored language from `defaults`, falling back to the App Group container
+    /// (for WidgetKit) and finally `.system`.
+    public static func loadStoredLanguage(defaults: UserDefaults = .standard) -> AppLanguage {
+        if let raw = defaults.string(forKey: Key.language),
+           let parsed = AppLanguage(rawValue: raw) {
+            return parsed
+        }
+        if defaults === UserDefaults.standard,
+           let shared = SharedSnapshotStore().readLanguage() {
+            return shared
+        }
+        return .system
     }
 }

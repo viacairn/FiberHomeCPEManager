@@ -39,7 +39,9 @@ public struct RadioLockState: Sendable, Equatable {
         return .automatic
     }
     public var configurationBlockedReason: String? {
-        if airplaneModeEnabled { return "飞行模式已开启，暂时无法配置锁定。" }
+        if airplaneModeEnabled {
+            return L10n.t("飞行模式已开启，暂时无法配置锁定。", "Airplane Mode is on; radio locks cannot be configured.")
+        }
         return nil
     }
 }
@@ -78,7 +80,7 @@ public actor RadioLockService {
         let cells = Self.parseCells(rows)
         let needsCandidate = !cells.contains { $0.arfcn == arfcn && $0.pci == pci }
         guard !needsCandidate || rows.count < 20 else {
-            throw CPEError.unsupported("最多可配置 20 个候选小区。")
+            throw CPEError.unsupported(L10n.t("最多可配置 20 个候选小区。", "Up to 20 candidate cells can be configured."))
         }
         try await writeBandSwitch(false)
         if needsCandidate {
@@ -113,9 +115,11 @@ public actor RadioLockService {
         let state = try await readState()
         try ensureCandidateEditingAllowed(state)
         try validateCell(act: act, arfcn: arfcn, pci: pci)
-        guard state.candidateRowCount < 20 else { throw CPEError.unsupported("最多可配置 20 个候选小区。") }
+        guard state.candidateRowCount < 20 else {
+            throw CPEError.unsupported(L10n.t("最多可配置 20 个候选小区。", "Up to 20 candidate cells can be configured."))
+        }
         guard !state.cells.contains(where: { $0.arfcn == arfcn && $0.pci == pci }) else {
-            throw CPEError.unsupported("已存在相同频点和 PCI 的候选小区。")
+            throw CPEError.unsupported(L10n.t("已存在相同频点和 PCI 的候选小区。", "A candidate cell with the same ARFCN and PCI already exists."))
         }
         let candidate = LockedCell(index: 0, act: act, arfcn: arfcn, pci: pci)
         try await writeCandidate(candidate)
@@ -128,9 +132,11 @@ public actor RadioLockService {
         let state = try await readState()
         try ensureCandidateEditingAllowed(state)
         try validateCell(act: act, arfcn: arfcn, pci: pci)
-        guard state.cells.contains(where: { $0.index == index }) else { throw CPEError.unsupported("候选小区已不存在，请刷新列表。") }
+        guard state.cells.contains(where: { $0.index == index }) else {
+            throw CPEError.unsupported(L10n.t("候选小区已不存在，请刷新列表。", "Candidate cell no longer exists. Refresh the list."))
+        }
         guard !state.cells.contains(where: { $0.index != index && $0.arfcn == arfcn && $0.pci == pci }) else {
-            throw CPEError.unsupported("已存在相同频点和 PCI 的候选小区。")
+            throw CPEError.unsupported(L10n.t("已存在相同频点和 PCI 的候选小区。", "A candidate cell with the same ARFCN and PCI already exists."))
         }
         let root = Self.listRoot + String(index) + "."
         let candidate = LockedCell(index: index, act: act, arfcn: arfcn, pci: pci)
@@ -147,7 +153,9 @@ public actor RadioLockService {
         try beginOperation(); defer { busy = false }
         var state = try await readState()
         try ensureCandidateEditingAllowed(state)
-        guard state.cells.contains(where: { $0.index == index }) else { throw CPEError.unsupported("候选小区已不存在，请刷新列表。") }
+        guard state.cells.contains(where: { $0.index == index }) else {
+            throw CPEError.unsupported(L10n.t("候选小区已不存在，请刷新列表。", "Candidate cell no longer exists. Refresh the list."))
+        }
         if state.cells.count == 1 && state.cellLockEnabled {
             try await writeCellSwitch(false)
             state.cellLockEnabled = false
@@ -174,7 +182,7 @@ public actor RadioLockService {
         let rows = try await nodes.child(root: Self.listRoot, fields: ["act": "act", "arfcn": "arfcn", "pci": "pci"])
         let (lteBands, skippedLTE) = Self.parseBands(settings["LTELockBAND"])
         let (nrBands, skippedNR) = Self.parseBands(settings["NRLockBAND"])
-        FirmwareNodes.reportSkippedRows(skippedLTE + skippedNR, table: "锁定频段")
+        FirmwareNodes.reportSkippedRows(skippedLTE + skippedNR, table: L10n.t("锁定频段", "Locked bands"))
         var state = RadioLockState(
             cellLockEnabled: try FirmwareNodes.flag(settings["LockEnable"]),
             bandLockEnabled: try FirmwareNodes.flag(settings["LockBandEnable"]),
@@ -213,7 +221,7 @@ public actor RadioLockService {
                   indices.insert(index).inserted else { continue }
             result.append(LockedCell(index: index, act: act, arfcn: arfcn, pci: row["pci"].text.flatMap(Int.init)))
         }
-        FirmwareNodes.reportSkippedRows(rows.count - result.count, table: "锁定小区表")
+        FirmwareNodes.reportSkippedRows(rows.count - result.count, table: L10n.t("锁定小区表", "Locked cell table"))
         return result.sorted { $0.index < $1.index }
     }
 
@@ -223,21 +231,28 @@ public actor RadioLockService {
 
     private func ensureCandidateEditingAllowed(_ state: RadioLockState) throws {
         try ensureAllowed(state)
-        guard !state.hasConflict else { throw CPEError.unsupported("锁定状态冲突，请先全部关闭。") }
+        guard !state.hasConflict else {
+            throw CPEError.unsupported(L10n.t("锁定状态冲突，请先全部关闭。", "Lock state conflict. Disable all locks first."))
+        }
     }
 
     private func validateCell(act: Int, arfcn: Int, pci: Int?) throws {
         guard act == 1 || act == 2, (0...875000).contains(arfcn), pci.map({ (0...2000).contains($0) }) ?? true else {
-            throw CPEError.unsupported("小区制式应为 LTE 或 NR，频点须在 0–875000，PCI 可留空或填写 0–2000。")
+            throw CPEError.unsupported(L10n.t(
+                "小区制式应为 LTE 或 NR，频点须在 0–875000，PCI 可留空或填写 0–2000。",
+                "RAT must be LTE or NR, ARFCN must be 0–875000, and PCI must be empty or 0–2000."
+            ))
         }
     }
 
     private func normalizedBands(lte: [Int], nr: [Int]) throws -> (lte: [Int], nr: [Int]) {
         let lte = Set(lte).sorted(), nr = Set(nr).sorted()
-        guard !lte.isEmpty || !nr.isEmpty else { throw CPEError.unsupported("请至少选择一个锁定频段。") }
+        guard !lte.isEmpty || !nr.isEmpty else {
+            throw CPEError.unsupported(L10n.t("请至少选择一个锁定频段。", "Select at least one band to lock."))
+        }
         guard lte.allSatisfy(RadioLockState.standardLTEBands.contains),
               nr.allSatisfy(RadioLockState.standardNRBands.contains) else {
-            throw CPEError.unsupported("所选频段不在当前设备的支持列表中。")
+            throw CPEError.unsupported(L10n.t("所选频段不在当前设备的支持列表中。", "Selected band is not supported by this device."))
         }
         return (lte, nr)
     }

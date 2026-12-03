@@ -7,15 +7,31 @@ public enum CPEError: Error, LocalizedError, Sendable, Equatable {
     case loginRejected(String)
     public var errorDescription: String? {
         switch self {
-        case .invalidAddress: "请输入 HTTP/HTTPS 管理地址，不包含账号、路径或查询参数。"
-        case .malformedResponse: "设备响应格式不符合已验证协议，已停止操作。"
+        case .invalidAddress:
+            L10n.t("请输入 HTTP/HTTPS 管理地址，不包含账号、路径或查询参数。",
+                   "Enter an HTTP/HTTPS management address without credentials, path, or query parameters.")
+        case .malformedResponse:
+            L10n.t("设备响应格式不符合已验证协议，已停止操作。",
+                   "Device response did not match the verified protocol; operation stopped.")
         case .unsupported(let reason): reason
-        case .authentication: "登录失败或会话已失效，请检查账号密码后重新连接。"
-        case .busy: "另一项操作正在进行，请稍后重试。"
-        case .uncertain: "请求结果待确认，请刷新设备状态。不会自动重发。"
-        case .rejected: "设备拒绝了操作，配置未确认生效。"
-        case .crypto: "设备加密协商不匹配，未继续发送凭据。"
-        case .http(let code): "设备返回 HTTP \(code)。请检查地址、权限及连接。"
+        case .authentication:
+            L10n.t("登录失败或会话已失效，请检查账号密码后重新连接。",
+                   "Login failed or session expired. Check your credentials and reconnect.")
+        case .busy:
+            L10n.t("另一项操作正在进行，请稍后重试。",
+                   "Another operation is in progress. Please try again shortly.")
+        case .uncertain:
+            L10n.t("请求结果待确认，请刷新设备状态。不会自动重发。",
+                   "Request outcome is unconfirmed. Refresh device status; it will not be resent automatically.")
+        case .rejected:
+            L10n.t("设备拒绝了操作，配置未确认生效。",
+                   "The device rejected the operation; changes were not confirmed.")
+        case .crypto:
+            L10n.t("设备加密协商不匹配，未继续发送凭据。",
+                   "Device encryption negotiation failed; credentials were not sent.")
+        case .http(let code):
+            L10n.t("设备返回 HTTP \(code)。请检查地址、权限及连接。",
+                   "Device returned HTTP \(code). Check the address, permissions, and connection.")
         case .loginRejected(let message): message
         }
     }
@@ -63,20 +79,13 @@ public enum AccessKind: String, Sendable, CaseIterable, Codable {
     case wired, wifi5G, wifi24G, unknown
     public var title: String {
         switch self {
-        case .wired: "以太网"
-        case .wifi5G: "5.0Ghz"
-        case .wifi24G: "2.4Ghz"
-        case .unknown: "未知接入"
+        case .wired: L10n.t("以太网", "Ethernet")
+        case .wifi5G: L10n.t("5.0Ghz", "5 GHz")
+        case .wifi24G: L10n.t("2.4Ghz", "2.4 GHz")
+        case .unknown: L10n.t("未知接入", "Unknown")
         }
     }
-    public var filterTitle: String {
-        switch self {
-        case .wired: "以太网"
-        case .wifi5G: "5.0Ghz"
-        case .wifi24G: "2.4Ghz"
-        case .unknown: "未知接入"
-        }
-    }
+    public var filterTitle: String { title }
     public var symbol: String {
         switch self {
         case .wired: "cable.connector"
@@ -199,7 +208,7 @@ public struct SMSMessage: Identifiable, Sendable, Codable, Equatable {
     public init(id: String, sender: String, body: String, date: String,
                 isRead: Bool = false, isSent: Bool = false, childnode: String? = nil) {
         self.id = id; self.sender = sender; self.body = body; self.date = date
-        self.isRead = isRead; self.isSent = isSent; self.childnode = childnode ?? id
+        self.isRead = isRead; self.isSent = isSent; self.childnode = childnode
     }
 }
 
@@ -241,9 +250,9 @@ public enum Readiness: String, Sendable {
 
     public var title: String {
         switch self {
-        case .registered: "已注册"
-        case .searching: "搜索中"
-        case .notReady: "未就绪"
+        case .registered: L10n.t("已注册", "Registered")
+        case .searching: L10n.t("搜索中", "Searching")
+        case .notReady: L10n.t("未就绪", "Not Ready")
         }
     }
 }
@@ -253,18 +262,18 @@ public enum Readiness: String, Sendable {
 /// The panel shows the operator instead of a bare `46001`, which is what a user recognizes.
 public enum CarrierMapper {
     public static func displayName(for plmn: String?) -> String {
-        guard let plmn, !plmn.isEmpty, plmn != "—" else { return "未知运营商" }
+        guard let plmn, !plmn.isEmpty, plmn != "—" else { return L10n.t("未知运营商", "Unknown Carrier") }
         switch plmn {
-        case "46000", "46002", "46004", "46007", "46008": return "中国移动"
-        case "46001", "46006", "46009": return "中国联通"
-        case "46003", "46005", "46011": return "中国电信"
-        case "46015": return "中国广电"
+        case "46000", "46002", "46004", "46007", "46008": return L10n.t("中国移动", "China Mobile")
+        case "46001", "46006", "46009": return L10n.t("中国联通", "China Unicom")
+        case "46003", "46005", "46011": return L10n.t("中国电信", "China Telecom")
+        case "46015": return L10n.t("中国广电", "China Broadnet")
         default: return "PLMN \(plmn)"
         }
     }
 
     public static func title(for plmn: String?) -> String {
-        guard let plmn, !plmn.isEmpty, plmn != "—" else { return "未知运营商" }
+        guard let plmn, !plmn.isEmpty, plmn != "—" else { return L10n.t("未知运营商", "Unknown Carrier") }
         return "\(displayName(for: plmn)) (\(plmn))"
     }
 }
@@ -273,17 +282,17 @@ public enum UplinkMode: String, Sendable, Codable, CaseIterable {
     case cellular, broadband, aggregation, masterSlave, unknown
     public var title: String {
         switch self {
-        case .cellular: "蜂窝上行"
-        case .broadband: "以太网上行"
-        case .aggregation: "双网聚合"
-        case .masterSlave: "自动切换"
-        case .unknown: "上行待确认"
+        case .cellular: L10n.t("蜂窝上行", "Cellular")
+        case .broadband: L10n.t("以太网上行", "Ethernet")
+        case .aggregation: L10n.t("双网聚合", "Dual WAN")
+        case .masterSlave: L10n.t("自动切换", "Auto Failover")
+        case .unknown: L10n.t("上行待确认", "Uplink Pending")
         }
     }
 }
 
 public struct CellRecord: Identifiable, Sendable, Codable, Equatable {
-    public var id: String { "\(tech.rawValue)-\(band)-\(pci)" }
+    public var id: String { "\(tech.rawValue)-\(band)-\(pci)-\(channel ?? "")" }
     public var tech: RadioTech
     public var band: String
     public var pci: String
@@ -294,7 +303,11 @@ public struct CellRecord: Identifiable, Sendable, Codable, Equatable {
     public enum State: String, Sendable, Codable {
         case serving, neighbor, unconnected
         public var title: String {
-            switch self { case .serving: "服务中"; case .neighbor: "邻区"; case .unconnected: "未接入" }
+            switch self {
+            case .serving: L10n.t("服务中", "Serving")
+            case .neighbor: L10n.t("邻区", "Neighbor")
+            case .unconnected: L10n.t("未接入", "Idle")
+            }
         }
     }
     public init(tech: RadioTech, band: String, pci: String, channel: String? = nil,
@@ -381,7 +394,17 @@ public struct DeviceSnapshot: Sendable, Codable, Equatable {
 
     public var carrierAggregationLabel: String {
         let count = carrierCount ?? 1
-        return count <= 1 ? "单载波 PCC" : "载波聚合 \(count)CC"
+        return count <= 1
+            ? L10n.t("单载波 PCC", "Single Carrier (PCC)")
+            : L10n.t("载波聚合 \(count)CC", "CA \(count)CC")
+    }
+
+    /// Dynamically localized summary of cellular and Ethernet WAN status.
+    public var formattedUplinkEvidence: String {
+        L10n.t(
+            "蜂窝\(wanConnected ? "已连接" : "未连接") · 以太网\(ethernetConnected ? "已连接" : "未接入")",
+            "Cellular \(wanConnected ? "Connected" : "Disconnected") · Ethernet \(ethernetConnected ? "Connected" : "Unplugged")"
+        )
     }
     public var nr = RadioReading(), lte = RadioReading()
     // Throughput in bits per second, derived from byte counters. nil means "not sampled".
@@ -417,10 +440,10 @@ public enum LockMode: Equatable, Sendable, Codable {
     case automatic, bands(lte: [Int], nr: [Int]), cell(rat: Int, arfcn: Int, pci: Int?), unknown
     public var title: String {
         switch self {
-        case .automatic: "自动选网"
-        case .bands: "锁频段"
-        case .cell: "锁小区"
-        case .unknown: "待确认"
+        case .automatic: L10n.t("自动选网", "Auto")
+        case .bands: L10n.t("锁频段", "Band Lock")
+        case .cell: L10n.t("锁小区", "Cell Lock")
+        case .unknown: L10n.t("待确认", "Pending")
         }
     }
     public var isAutomatic: Bool { self == .automatic }
@@ -439,7 +462,7 @@ public struct LockedCell: Sendable, Codable, Equatable, Identifiable {
     public var id: Int { index }
     public var techTitle: String { act == 1 ? "4G LTE" : "5G NR" }
     public var pciWireValue: String { pci.map(String.init) ?? "" }
-    public var pciDisplay: String { pci.map(String.init) ?? "任意" }
+    public var pciDisplay: String { pci.map(String.init) ?? L10n.t("任意", "Any") }
 
     public init(index: Int, act: Int, arfcn: Int, pci: Int?) {
         self.index = index; self.act = act; self.arfcn = arfcn; self.pci = pci
@@ -452,17 +475,17 @@ public enum FanMode: String, Sendable, Codable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .standard: "标准模式"
-        case .silent: "静音模式"
-        case .performance: "性能模式"
+        case .standard: L10n.t("标准模式", "Standard")
+        case .silent: L10n.t("静音模式", "Silent")
+        case .performance: L10n.t("性能模式", "Performance")
         }
     }
 
     public var detail: String {
         switch self {
-        case .standard: "平衡散热与静音，适合日常使用"
-        case .silent: "降低噪音，适合低负载或低室温"
-        case .performance: "强劲散热，适合高负载或高室温"
+        case .standard: L10n.t("平衡散热与静音，适合日常使用", "Balanced cooling and noise for daily use")
+        case .silent: L10n.t("降低噪音，适合低负载或低室温", "Lower noise for light loads or cool rooms")
+        case .performance: L10n.t("强劲散热，适合高负载或高室温", "Maximum cooling for heavy loads or warm rooms")
         }
     }
 }
@@ -544,20 +567,19 @@ public enum MetricFormatter {
     public static func bars(rsrp: Double?, sinr: Double?, isNR: Bool) -> Int? {
         // NR SSB-RSRP and LTE RSRP share practical thresholds for a compact indicator.
         guard let rsrp else {
-            if let sinr { return sinrBars(sinr) }
+            if let sinr, sinr.isFinite { return sinrBars(sinr) }
             return nil
         }
-        let bands: [(ClosedRange<Double>?, Int)] = [
-            (nil, isNR ? 1 : 0),          // below -115: 1 bar on NR, none on LTE
-            ((-115.0)...(-105.0), 1),
-            ((-105.0)...(-95.0), 2),
-            ((-95.0)...(-85.0), 3),
-            ((-85.0)...(-1.0), 4)
-        ]
-        for (range, bars) in bands {
-            if let range, range.contains(rsrp) { return bars }
+        guard rsrp.isFinite else { return nil }
+        switch rsrp {
+        case ..<(-125): return 0
+        case (-125)..<(-115): return isNR ? 1 : 0
+        case (-115)..<(-105): return 1
+        case (-105)..<(-95): return 2
+        case (-95)..<(-85): return 3
+        case (-85)...(-1): return 4
+        default: return nil
         }
-        return rsrp < -125 ? 0 : nil
     }
     private static func sinrBars(_ sinr: Double) -> Int {
         switch sinr {
@@ -581,31 +603,23 @@ public enum MetricFormatter {
         guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
         let total = Int(seconds)
         let days = total / 86400, hours = (total % 86400) / 3600, minutes = (total % 3600) / 60
-        if days > 0 { return "\(days) 天 \(hours) 小时" }
-        if hours > 0 { return "\(hours) 小时 \(minutes) 分" }
-        return "\(minutes) 分"
+        if days > 0 { return L10n.t("\(days) 天 \(hours) 小时", "\(days)d \(hours)h") }
+        if hours > 0 { return L10n.t("\(hours) 小时 \(minutes) 分", "\(hours)h \(minutes)m") }
+        return L10n.t("\(minutes) 分", "\(minutes)m")
     }
 }
 
 /// Menu-bar label text. Separated from views so the same rule is unit-testable.
 public enum MenuBarText {
     public static func label(for snapshot: DeviceSnapshot?, style: MenuBarStyle, stale: Bool) -> String {
-        // Icon-only and signal-only styles have no text cell; emitting a dash there would
-        // draw a stray character next to the bars.
-        guard let snapshot else {
-            return style == .signalAndRate ? "—" : ""
-        }
-        if stale { return "—" }
-        switch style {
-        // The segment already draws the bars; the text cell stays empty so the item keeps
-        // its reserved width in this style too.
-        case .signalOnly: return ""
-        case .signalAndRate:
-            // No sample yet (first second after connect) or no live rate: show the same
-            // em dash the rest of the UI uses, never a bar count in the rate cell.
-            guard let rate = MetricFormatter.bitRate(snapshot.downloadBps) else { return "—" }
-            return "\(rate.value) \(rate.unit)"
-        }
+        // Signal-only style has no text cell; emitting a dash there would draw a stray
+        // character next to the bars, even when stale or disconnected.
+        if style == .signalOnly { return "" }
+        guard let snapshot, !stale else { return "—" }
+        // No sample yet (first second after connect) or no live rate: show the same
+        // em dash the rest of the UI uses, never a bar count in the rate cell.
+        guard let rate = MetricFormatter.bitRate(snapshot.downloadBps) else { return "—" }
+        return "\(rate.value) \(rate.unit)"
     }
     static func signalText(_ snapshot: DeviceSnapshot) -> String {
         guard let bars = snapshot.signalBars else { return "—" }
@@ -621,8 +635,8 @@ public enum MenuBarStyle: Int, Sendable, CaseIterable, Codable {
 
     public var title: String {
         switch self {
-        case .signalAndRate: "显示下行网速"
-        case .signalOnly: "仅信号强度"
+        case .signalAndRate: L10n.t("显示下行网速", "Signal & Download Rate")
+        case .signalOnly: L10n.t("仅信号强度", "Signal Only")
         }
     }
 

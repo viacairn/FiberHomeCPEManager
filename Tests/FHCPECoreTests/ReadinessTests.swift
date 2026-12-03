@@ -20,8 +20,15 @@ struct ReadinessTests {
     }
 
     @Test func titles() {
-        #expect(Readiness.registered.title == "已注册")
-        #expect(Readiness.searching.title == "搜索中")
-        #expect(Readiness.notReady.title == "未就绪")
+        L10n.withLanguage(.zhHans) {
+            #expect(Readiness.registered.title == "已注册")
+            #expect(Readiness.searching.title == "搜索中")
+            #expect(Readiness.notReady.title == "未就绪")
+        }
+        L10n.withLanguage(.en) {
+            #expect(Readiness.registered.title == "Registered")
+            #expect(Readiness.searching.title == "Searching")
+            #expect(Readiness.notReady.title == "Not Ready")
+        }
     }
 }

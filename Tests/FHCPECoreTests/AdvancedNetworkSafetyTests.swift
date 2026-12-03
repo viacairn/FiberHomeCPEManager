@@ -344,11 +344,13 @@ private func mappingRow(_ changes: [String: JSONValue] = [:]) -> JSONValue {
     }
 
     @Test func cellularWriteIsBlockedWhileAirplaneModeIsOn() async {
-        let rpc = AdvancedRPC([.init("get_value_by_xmlnode", .strings(["airplane": "1"]))])
-        await #expect(throws: CPEError.unsupported("请先关闭飞行模式，再更改蜂窝数据。")) {
-            _ = try await MobileNetworkService(rpc: rpc).setCellularData(true)
+        await L10n.withLanguage(.zhHans) {
+            let rpc = AdvancedRPC([.init("get_value_by_xmlnode", .strings(["airplane": "1"]))])
+            await #expect(throws: CPEError.unsupported("请先关闭飞行模式，再更改蜂窝数据。")) {
+                _ = try await MobileNetworkService(rpc: rpc).setCellularData(true)
+            }
+            #expect(await rpc.requests.count == 1)
         }
-        #expect(await rpc.requests.count == 1)
     }
 
     @Test func mobileStateReadsWithoutCarrierLockNodes() async throws {
@@ -363,16 +365,18 @@ private func mappingRow(_ changes: [String: JSONValue] = [:]) -> JSONValue {
     }
 
     @Test func mappingCapacityLimitReadsOnlyTheSelectedWANTable() async {
-        let rows = (1...8).map { mappingRow(["child_node_idx": .string(String($0))]) }
-        let input = PortMappingInput(wan: advancedWAN, localIP: "192.168.8.120", internalPort: 8080,
-                                     internalEnd: 8080, externalPort: 28080, externalEnd: 28080, proto: .tcp, enabled: false)
-        let rpc = AdvancedRPC([
-            .init("get_xml_childnode_value", .object(["data": .array(rows)]))
-        ])
-        await #expect(throws: CPEError.unsupported("每个 WAN 最多可添加 8 条端口映射。")) {
-            _ = try await PortMappingService(rpc: rpc).add(input)
+        await L10n.withLanguage(.zhHans) {
+            let rows = (1...8).map { mappingRow(["child_node_idx": .string(String($0))]) }
+            let input = PortMappingInput(wan: advancedWAN, localIP: "192.168.8.120", internalPort: 8080,
+                                         internalEnd: 8080, externalPort: 28080, externalEnd: 28080, proto: .tcp, enabled: false)
+            let rpc = AdvancedRPC([
+                .init("get_xml_childnode_value", .object(["data": .array(rows)]))
+            ])
+            await #expect(throws: CPEError.unsupported("每个 WAN 最多可添加 8 条端口映射。")) {
+                _ = try await PortMappingService(rpc: rpc).add(input)
+            }
+            #expect(await rpc.requests.count == 1)
         }
-        #expect(await rpc.requests.count == 1)
     }
 
     @Test(arguments: ["provider", "hostname", "username", "password"])
@@ -390,15 +394,17 @@ private func mappingRow(_ changes: [String: JSONValue] = [:]) -> JSONValue {
     }
 
     @Test func ddnsPerWANLimitStopsBeforeAnyMutation() async {
-        let rows = (1...4).map { ddnsRow(["child_node_idx": .string(String($0))]) }
-        let input = DDNSInput(wan: advancedWAN, provider: "dyndns", hostname: "other.example.invalid",
-                              username: "fixture-user", password: "fixture-password", enabled: false)
-        let rpc = AdvancedRPC([
-            .init("get_xml_childnode_value", .object(["data": .array(rows)]))
-        ])
-        await #expect(throws: CPEError.unsupported("每个 WAN 最多可添加 4 条 DDNS 配置。")) {
-            _ = try await DDNSService(rpc: rpc).add(input)
+        await L10n.withLanguage(.zhHans) {
+            let rows = (1...4).map { ddnsRow(["child_node_idx": .string(String($0))]) }
+            let input = DDNSInput(wan: advancedWAN, provider: "dyndns", hostname: "other.example.invalid",
+                                  username: "fixture-user", password: "fixture-password", enabled: false)
+            let rpc = AdvancedRPC([
+                .init("get_xml_childnode_value", .object(["data": .array(rows)]))
+            ])
+            await #expect(throws: CPEError.unsupported("每个 WAN 最多可添加 4 条 DDNS 配置。")) {
+                _ = try await DDNSService(rpc: rpc).add(input)
+            }
+            #expect(await rpc.requests.allSatisfy { $0.method == "get_value_by_xmlnode" || $0.method == "get_xml_childnode_value" })
         }
-        #expect(await rpc.requests.allSatisfy { $0.method == "get_value_by_xmlnode" || $0.method == "get_xml_childnode_value" })
     }
 }

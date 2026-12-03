@@ -37,7 +37,7 @@ public struct LG6851ExtendedAdapter: Sendable {
         for sessionKey in sortedSessionKeys {
             guard let value = sessions[sessionKey], case .object(let body) = value else { continue }
             let rawPhone = (body["session_phone"]?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let phone = rawPhone.isEmpty ? "未知号码" : rawPhone
+            let phone = rawPhone.isEmpty ? L10n.t("未知号码", "Unknown Number") : rawPhone
             let messageKeys = body.keys
                 .filter { $0.hasPrefix("message_item") }
                 .sorted { Self.trailingIndex($0) < Self.trailingIndex($1) }
@@ -51,12 +51,17 @@ public struct LG6851ExtendedAdapter: Sendable {
                     .lowercased() ?? ""
                 let isSent = (rawDir == "send" || rawDir == "1")
                 let rawChild = fields["childnode"]?.text?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let node = (rawChild?.isEmpty == false) ? rawChild! : key
+                let validChild: String? = rawChild.flatMap { value in
+                    guard !value.isEmpty, value.utf8.allSatisfy({ (48...57).contains($0) }),
+                          Int(value) != nil else { return nil }
+                    return value
+                }
+                let idToken = validChild ?? key
                 // Sent and received messages live in separate firmware tables (`SMS_SendMsg` vs
                 // `SMS_RecvMsg`) whose `childnode` indices both start at 1. Prefixing sent IDs
                 // prevents SwiftUI `ForEach` identity collisions in mixed conversations while
-                // keeping `childnode` intact for `markRead`.
-                let uniqueID = isSent ? "send-\(node)" : node
+                // keeping `childnode` intact (or nil if non-numeric) for `markRead`.
+                let uniqueID = isSent ? "send-\(idToken)" : idToken
                 let normalizedDate = Self.normalizeDate(fields["time"]?.text)
                 let order = Int(fields["key_index"]?.text ?? "") ?? Self.trailingIndex(key)
                 let message = SMSMessage(
@@ -66,7 +71,7 @@ public struct LG6851ExtendedAdapter: Sendable {
                     date: normalizedDate,
                     isRead: isSent ? true : (fields["isOpened"]?.text == "1"),
                     isSent: isSent,
-                    childnode: node
+                    childnode: validChild
                 )
                 grouped[phone, default: []].append((order: order, message: message))
             }
@@ -75,17 +80,20 @@ public struct LG6851ExtendedAdapter: Sendable {
         var out: [SMSThread] = []
         for (phone, indexedMessages) in grouped where !indexedMessages.isEmpty {
             let sorted = indexedMessages.sorted { lhs, rhs in
-                if lhs.message.date != rhs.message.date {
-                    return lhs.message.date < rhs.message.date
+                let leftKey = SMSThreadMerge.sortableDateKey(lhs.message.date)
+                let rightKey = SMSThreadMerge.sortableDateKey(rhs.message.date)
+                if leftKey != rightKey {
+                    return leftKey < rightKey
                 }
                 return lhs.order < rhs.order
             }.map(\.message)
             out.append(SMSThread(phone: phone, messages: sorted))
         }
         // Most recent conversation first, with phone number as deterministic tie-breaker.
+        // Undated placeholder ("—") sorts earlier than any real timestamp.
         out.sort { lhs, rhs in
-            let leftDate = lhs.lastMessage?.date ?? ""
-            let rightDate = rhs.lastMessage?.date ?? ""
+            let leftDate = SMSThreadMerge.sortableDateKey(lhs.lastMessage?.date ?? "")
+            let rightDate = SMSThreadMerge.sortableDateKey(rhs.lastMessage?.date ?? "")
             if leftDate != rightDate { return leftDate > rightDate }
             return lhs.phone < rhs.phone
         }
@@ -104,9 +112,11 @@ public struct LG6851ExtendedAdapter: Sendable {
         return raw.replacingOccurrences(of: "-", with: "/")
     }
 
-    /// Marks received messages as read using `set_single_by_xmlnode` per message node.
+    /// Marks received messages as read using `set_single_by_xmlnode` per numeric message node.
     public func markRead(childnodes: [String]) async throws {
-        let nodes = childnodes.filter { !$0.isEmpty }
+        let nodes = childnodes
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } && Int($0) != nil }
         guard !nodes.isEmpty else { return }
         for node in nodes {
             try await FirmwareNodes(rpc: rpc).setSingle(Self.recvRoot + "SMS_RecvMsg.\(node).isOpened", "1")
@@ -115,22 +125,29 @@ public struct LG6851ExtendedAdapter: Sendable {
 
     /// Sends one SMS through `send_msg`, the method the device's own SMS page uses.
     ///
-    /// Encoding follows the firmware's rule: any character outside GSM 7-bit forces UCS-2.
+    /// Encoding follows the firmware's rule: any non-ASCII character forces UCS-2.
     /// Never retried automatically; the caller keeps the draft on failure.
     @discardableResult
     public func sendSMS(to number: String, body: String) async throws -> Bool {
         let trimmedNumber = number.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedNumber.isEmpty, !trimmedBody.isEmpty else { throw CPEError.rejected }
-        let needsUCS2 = trimmedBody.unicodeScalars.contains { $0.value >= 1000 }
+        let needsUCS2 = trimmedBody.unicodeScalars.contains { $0.value > 127 }
         let reply = try await rpc.call("send_msg", data: .object([
             "recv_number": .string(trimmedNumber),
             "encode_schema": .string(needsUCS2 ? "GSM_UCS2" : "GSM_8BIT"),
             "content": .string(trimmedBody)
         ]), publicAccess: false)
+        if let errStatus = reply["ERRORSTATUS"].text, !errStatus.isEmpty, errStatus != "0" {
+            if ["401", "403", "418"].contains(errStatus) { throw CPEError.authentication }
+            throw CPEError.rejected
+        }
+        if reply["success"] == .bool(false) || reply["success"].text?.lowercased() == "false" || reply["success"].text == "0" {
+            throw CPEError.rejected
+        }
         let result = reply["result"].text ?? ""
         // The device answers `result: 0` on success, and the web UI also treats an empty
-        // result as success.
+        // result (without failure indicators) as success.
         guard result == "0" || result.isEmpty else { throw CPEError.rejected }
         return true
     }
@@ -212,7 +229,7 @@ public struct LG6851ExtendedAdapter: Sendable {
         if !cells.contains(where: { $0.state == .serving }), let pci = primaryPci {
             cells.insert(CellRecord(
                 tech: .nr,
-                band: LG6851Adapter.bandLabel(servingBand) ?? "—",
+                band: LG6851Adapter.bandLabel(servingBand, isNR: true) ?? "—",
                 pci: pci,
                 channel: LG6851Adapter.single(servingArfcn),
                 rsrp: LG6851Adapter.single(servingRsrp),
@@ -221,7 +238,7 @@ public struct LG6851ExtendedAdapter: Sendable {
         }
         // LTE is only listed when the firmware reports an LTE band at all; the live unit
         // leaves it empty and still echoes a stale PCI, which must not become a row.
-        if let lteBandLabel = LG6851Adapter.bandLabel(lteBand),
+        if let lteBandLabel = LG6851Adapter.bandLabel(lteBand, isNR: false),
            !cells.contains(where: { $0.tech == .lte }) {
             cells.append(CellRecord(tech: .lte, band: lteBandLabel, pci: "—", state: .unconnected))
         }

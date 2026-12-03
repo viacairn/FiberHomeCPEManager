@@ -32,6 +32,10 @@ public actor LocalTransport: DeviceRPC {
     }
     public func close() { closed = true; session.invalidateAndCancel(); seed = nil }
 
+    deinit {
+        session.invalidateAndCancel()
+    }
+
     /// Check authentication, then renew the firmware's idle deadline using WebUI's
     /// activity endpoint. Heartbeat and ordinary RPC reads do not renew that deadline.
     public func keepAlive() async throws {
@@ -117,9 +121,9 @@ public actor LocalTransport: DeviceRPC {
             _ = try Self.decodeObject(reply)
             throw CPEError.malformedResponse
         }
-        guard let cipher = String(data: reply, encoding: .utf8), cipher.count > 6 else { throw CPEError.malformedResponse }
+        guard text.count > 6 else { throw CPEError.malformedResponse }
         do {
-            return try Self.decodeObject(FHCodec.decrypt(String(cipher.dropFirst(6)), key: key))
+            return try Self.decodeObject(FHCodec.decrypt(String(text.dropFirst(6)), key: key))
         } catch {
             // Distinguish a real malformed SMS payload from a displaced/expired session.
             // This extra read is only made on a decoding failure, never for every sample.

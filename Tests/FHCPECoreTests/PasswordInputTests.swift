@@ -11,6 +11,7 @@ struct PasswordInputTests {
     @Test func fullWidthCharactersAreNormalizedForLogin() {
         #expect(PasswordInput.halfWidth("Test12345，") == "Test12345,")
         #expect(PasswordInput.halfWidth("！ＡＢＣ") == "!ABC")
+        #expect(PasswordInput.halfWidth("foo。bar、baz　1") == "foo.bar\\baz 1")
     }
 
     @Test func surroundingWhitespaceDoesNotProduceAnError() {

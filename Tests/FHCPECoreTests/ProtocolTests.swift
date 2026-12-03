@@ -30,9 +30,11 @@ import Foundation
     #expect(counter.update(bytes: 220, time: 6) == 100)
 }
 
-@Test func optionalReadOnlyHardwareProbe() async throws {
-    guard ProcessInfo.processInfo.environment["FHCPEM_PROBE"] == "1" else { return }
-    let transport = LocalTransport(address: try DeviceAddress("http://192.168.8.1"))
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FHCPEM_PROBE"] == "1"
+    && !(ProcessInfo.processInfo.environment["CPE_HOST"] ?? "").isEmpty))
+func optionalReadOnlyHardwareProbe() async throws {
+    let host = try #require(ProcessInfo.processInfo.environment["CPE_HOST"])
+    let transport = LocalTransport(address: try DeviceAddress(host))
     let model = try await LG6851Adapter(rpc: transport).identify()
     #expect(model == "LG6851F")
     await transport.close()

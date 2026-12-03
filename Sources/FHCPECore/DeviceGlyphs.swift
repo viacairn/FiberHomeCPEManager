@@ -8,26 +8,26 @@ public enum DeviceGlyph: String, CaseIterable, Codable, Sendable {
 
     public var title: String {
         switch self {
-        case .vacuum: "扫地机器人"
-        case .camera: "摄像头"
-        case .airConditioner: "空调"
-        case .airPurifier: "空气净化器"
-        case .washer: "洗衣机"
-        case .dryer: "烘干机"
-        case .refrigerator: "冰箱"
-        case .microwave: "微波炉"
-        case .dishwasher: "洗碗机"
-        case .waterHeater: "燃气热水器"
-        case .hood: "油烟机"
-        case .router: "路由器"
-        case .tv: "电视"
-        case .speaker: "音箱"
-        case .gamepad: "游戏机"
-        case .laptop: "笔记本电脑"
-        case .desktop: "台式电脑"
-        case .phone: "手机"
-        case .androidPhone: "安卓手机"
-        case .watch: "手表"
+        case .vacuum: L10n.t("扫地机器人", "Robot Vacuum")
+        case .camera: L10n.t("摄像头", "Camera")
+        case .airConditioner: L10n.t("空调", "Air Conditioner")
+        case .airPurifier: L10n.t("空气净化器", "Air Purifier")
+        case .washer: L10n.t("洗衣机", "Washer")
+        case .dryer: L10n.t("烘干机", "Dryer")
+        case .refrigerator: L10n.t("冰箱", "Refrigerator")
+        case .microwave: L10n.t("微波炉", "Microwave")
+        case .dishwasher: L10n.t("洗碗机", "Dishwasher")
+        case .waterHeater: L10n.t("燃气热水器", "Water Heater")
+        case .hood: L10n.t("油烟机", "Range Hood")
+        case .router: L10n.t("路由器", "Router")
+        case .tv: L10n.t("电视", "TV")
+        case .speaker: L10n.t("音箱", "Speaker")
+        case .gamepad: L10n.t("游戏机", "Game Console")
+        case .laptop: L10n.t("笔记本电脑", "Laptop")
+        case .desktop: L10n.t("台式电脑", "Desktop")
+        case .phone: L10n.t("手机", "Phone")
+        case .androidPhone: L10n.t("安卓手机", "Android Phone")
+        case .watch: L10n.t("手表", "Watch")
         }
     }
 

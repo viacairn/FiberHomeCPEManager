@@ -104,12 +104,17 @@ struct PageDataTests {
         #expect(staleData.devices.isEmpty)
     }
 
-    @Test(arguments: [("59", "0 分钟"), ("900", "15 分钟"), ("3660", "1 小时 1 分"),
-                      ("90000", "1 天 1 小时")])
-    func uptimeUsesSharedDurationFormattingWithExistingMinuteWording(seconds: String, expected: String) {
+    @Test(arguments: [("59", "0 分钟", "0m"), ("900", "15 分钟", "15m"), ("3660", "1 小时 1 分", "1h 1m"),
+                      ("90000", "1 天 1 小时", "1d 1h")])
+    func uptimeUsesSharedDurationFormattingWithExistingMinuteWording(seconds: String, expectedZH: String, expectedEN: String) {
         var reading = previousReading()
         reading.uptime = seconds
-        #expect(PageData(snapshot: reading, connected: true).uptimeText == expected)
+        L10n.withLanguage(.zhHans) {
+            #expect(PageData(snapshot: reading, connected: true).uptimeText == expectedZH)
+        }
+        L10n.withLanguage(.en) {
+            #expect(PageData(snapshot: reading, connected: true).uptimeText == expectedEN)
+        }
     }
 
     private func previousReading() -> DeviceSnapshot {

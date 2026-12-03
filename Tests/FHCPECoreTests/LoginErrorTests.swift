@@ -10,50 +10,93 @@ import Foundation
 /// wording come from the device's own `login_res.js`.
 struct LoginErrorTests {
     @Test func lockoutIsNotReportedAsAWrongPassword() {
-        let error = LG6851Adapter.loginError(forCode: "2")
-        guard case .loginRejected(let message) = error else {
-            Issue.record("expected loginRejected, got \(error)")
-            return
+        L10n.withLanguage(.zhHans) {
+            let error = LG6851Adapter.loginError(forCode: "2")
+            guard case .loginRejected(let message) = error else {
+                Issue.record("expected loginRejected, got \(error)")
+                return
+            }
+            #expect(message.contains("1 分钟"))
+            #expect(!message.contains("密码错误"))
         }
-        #expect(message.contains("1 分钟"))
-        #expect(!message.contains("密码错误"))
+        L10n.withLanguage(.en) {
+            let error = LG6851Adapter.loginError(forCode: "2")
+            guard case .loginRejected(let message) = error else {
+                Issue.record("expected loginRejected, got \(error)")
+                return
+            }
+            #expect(message.contains("1 minute"))
+            #expect(!message.contains("Incorrect username"))
+        }
     }
 
     @Test func everyKnownCodeHasItsOwnMessage() {
-        let messages = ["1", "2", "3", "4", "5"].map { code -> String in
-            guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: code) else { return "" }
-            return message
+        for lang in [AppLanguage.zhHans, .en] {
+            L10n.withLanguage(lang) {
+                let messages = ["1", "2", "3", "4", "5"].map { code -> String in
+                    guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: code) else { return "" }
+                    return message
+                }
+                #expect(Set(messages).count == 5, "codes must not collapse into one message")
+                #expect(messages.allSatisfy { !$0.isEmpty })
+            }
         }
-        #expect(Set(messages).count == 5, "codes must not collapse into one message")
-        #expect(messages.allSatisfy { !$0.isEmpty })
     }
 
     @Test func alreadyLoggedInSaysSo() {
-        guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "1") else {
-            Issue.record("wrong case"); return
+        L10n.withLanguage(.zhHans) {
+            guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "1") else {
+                Issue.record("wrong case"); return
+            }
+            #expect(message.contains("其他设备"))
         }
-        #expect(message.contains("其他设备"))
+        L10n.withLanguage(.en) {
+            guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "1") else {
+                Issue.record("wrong case"); return
+            }
+            #expect(message.contains("another device"))
+        }
     }
 
     @Test func wrongCredentialsSaysSo() {
-        guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "4") else {
-            Issue.record("wrong case"); return
+        L10n.withLanguage(.zhHans) {
+            guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "4") else {
+                Issue.record("wrong case"); return
+            }
+            #expect(message.contains("用户名或密码错误"))
         }
-        #expect(message.contains("用户名或密码错误"))
+        L10n.withLanguage(.en) {
+            guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "4") else {
+                Issue.record("wrong case"); return
+            }
+            #expect(message.contains("Incorrect username or password"))
+        }
     }
 
     @Test func disabledAdminSaysSo() {
-        guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "3") else {
-            Issue.record("wrong case"); return
+        L10n.withLanguage(.zhHans) {
+            guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "3") else {
+                Issue.record("wrong case"); return
+            }
+            #expect(message.contains("禁用"))
         }
-        #expect(message.contains("禁用"))
+        L10n.withLanguage(.en) {
+            guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "3") else {
+                Issue.record("wrong case"); return
+            }
+            #expect(message.contains("disabled"))
+        }
     }
 
     /// An unknown code still carries the number, so a bug report can identify it.
     @Test func unknownCodeKeepsTheNumber() {
-        guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "99") else {
-            Issue.record("wrong case"); return
+        for lang in [AppLanguage.zhHans, .en] {
+            L10n.withLanguage(lang) {
+                guard case .loginRejected(let message) = LG6851Adapter.loginError(forCode: "99") else {
+                    Issue.record("wrong case"); return
+                }
+                #expect(message.contains("99"))
+            }
         }
-        #expect(message.contains("99"))
     }
 }
