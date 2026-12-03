@@ -11,10 +11,17 @@ public struct ShellView: View {
     }
 
     @Bindable public var model: ShellModel
+    @State private var activeLanguage: AppLanguage = L10n.overrideLanguage ?? L10n.current
+    @State private var languageTick = 0
 
     public init(model: ShellModel) { self.model = model }
 
+    private var showNavigationBar: Bool {
+        !(model.route == .about && !model.data.connected && !model.rebooting)
+    }
+
     public var body: some View {
+        let _ = languageTick
         Group {
             if #available(macOS 26.0, *) {
                 content
@@ -23,14 +30,13 @@ public struct ShellView: View {
                 content
             }
         }
-        // The hosting controller isolates the native arrow safe area from this fixed
-        // page canvas. Only the backdrop extends into the surrounding native margin.
         .frame(width: Theme.compactWidth, height: Theme.compactHeight)
         .coordinateSpace(name: Self.canvasSpace)
         .overlay(alignment: .top) {
             AppNoticeStack(center: model.notices)
                 .padding(.horizontal, Theme.contentPadding)
-                .padding(.top, model.route == .about ? Theme.topInset
+                .padding(.top, model.route == .about
+                         ? Theme.topInset + 38
                          : Theme.topInset + Theme.globalTitleHeight + Theme.globalTitleGap)
         }
         .animation(nil, value: model.tab)
@@ -46,9 +52,23 @@ public struct ShellView: View {
             .ignoresSafeArea()
         )
         .environment(\.appNotices, model.notices)
+        .environment(\.fhcpemLanguage, activeLanguage)
+        .environment(\.locale, Locale(identifier: L10n.isChinese ? "zh_Hans" : "en_US"))
         .onReceive(NotificationCenter.default.publisher(for: .firmwareRowsSkipped).receive(on: RunLoop.main)) { notification in
             if let message = notification.userInfo?["message"] as? String {
                 model.notices.show(message, tone: .info)
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .appLanguageDidChange).receive(on: RunLoop.main)) { _ in
+            activeLanguage = L10n.overrideLanguage ?? L10n.current
+            languageTick &+= 1
+        }
+        .onChange(of: model.route) { _, route in
+            if route != .ddns, model.ddnsEditorPresented {
+                model.dismissDDNSEditor()
+            }
+            if route != .portMapping, model.portMappingEditorPresented {
+                model.dismissPortMappingEditor()
             }
         }
     }
@@ -56,9 +76,7 @@ public struct ShellView: View {
     private var content: some View {
         VStack(spacing: 0) {
             if model.route == .connect {
-                globalTitle
-                    .padding(.top, Theme.topInset)
-                    .padding(.bottom, Theme.globalTitleGap)
+                titleHeader
                 ConnectPage(address: $model.draftAddress, username: $model.draftUsername,
                             password: $model.draftPassword,
                             savePassword: $model.savePassword,
@@ -72,98 +90,50 @@ public struct ShellView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: model.tab) { _, tab in
-            // Tab entry requests a quiet read; the independent three-second sampler
-            // never switches the controls into a user-write busy state.
             if tab == 1, model.route == .main { model.onDevicesSelected() }
             if tab == 2, model.route == .main { model.onControlsSelected() }
             if tab == 3, model.route == .main { model.onSMSSelected() }
         }
     }
 
-    @ViewBuilder private var navigatedCanvas: some View {
-        if model.rebooting {
-            VStack(spacing: Theme.tabBarGap) {
-                titledCanvas.frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var navigatedCanvas: some View {
+        VStack(spacing: 0) {
+            if model.route != .about {
+                titleHeader
+            } else {
+                Spacer().frame(height: Theme.topInset)
+            }
+            canvas
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if showNavigationBar {
                 navigationBar
-            }
-        } else if #available(macOS 26.0, *) {
-            titledCanvas
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaBar(edge: .bottom, spacing: Theme.tabBarGap) { navigationBar }
-                .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        } else {
-            titledCanvas
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .bottom, spacing: Theme.tabBarGap) { navigationBar }
-        }
-    }
-
-    @ViewBuilder private var titledCanvas: some View {
-        if model.route == .about {
-            canvas.padding(.top, Theme.topInset)
-        } else if model.rebooting {
-            // Plain waiting states have no scroll view to consume a safe-area bar.
-            VStack(spacing: Theme.globalTitleGap) {
-                titleBar
-                canvas.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        } else if #available(macOS 26.0, *) {
-            protectedCanvas.safeAreaBar(edge: .top, spacing: Theme.globalTitleGap) {
-                titleBar
-            }
-        } else {
-            protectedCanvas.safeAreaInset(edge: .top, spacing: Theme.globalTitleGap) {
-                titleBar
+                    .padding(.top, Theme.tabBarGap)
             }
         }
     }
 
-    /// Fade moving content out beneath the title without tinting the shared backdrop.
-    /// A page already placed below the title receives an entirely opaque mask.
-    private var protectedCanvas: some View {
-        canvas.mask {
-            GeometryReader { geometry in
-                let origin = geometry.frame(in: .named(Self.canvasSpace)).minY
-                let titleEnd = Theme.topInset + Theme.globalTitleHeight
-                let clearEnd = max(0, titleEnd - origin)
-                let fadeEnd = max(0, titleEnd + Theme.globalTitleGap - origin)
-                let height = max(1, geometry.size.height)
-                if fadeEnd > 0 {
-                    LinearGradient(colors: [.clear, .black],
-                                   startPoint: UnitPoint(x: 0.5, y: clearEnd / height),
-                                   endPoint: UnitPoint(x: 0.5, y: fadeEnd / height))
-                } else { Color.black }
+    private var titleHeader: some View {
+        VStack(spacing: 0) {
+            Text("FiberHome CPE Manager")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(ShadcnTokens.foreground)
+                .lineLimit(1)
+                .minimumScaleFactor(0.9)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, Theme.contentPadding)
+                .frame(height: Theme.globalTitleHeight, alignment: .center)
+                .padding(.top, Theme.topInset)
+                .padding(.bottom, Theme.globalTitleGap)
+                .accessibilityAddTraits(.isHeader)
+            if model.route == .main {
+                ShadcnSeparator()
             }
         }
-    }
-
-    private var titleBar: some View {
-        // The content mask protects this region even when NSPopover does not draw
-        // the system scroll-edge effect. The title uses the shared shell backdrop.
-        globalTitle.padding(.top, Theme.topInset)
-            .background {
-                // Concealed controls must not receive clicks through the title band.
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture { }
-                    .accessibilityHidden(true)
-            }
-    }
-
-    private var globalTitle: some View {
-        Text("FiberHome CPE Manager")
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(.primary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.9)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, Theme.contentPadding)
-            .frame(height: Theme.globalTitleHeight, alignment: .center)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private var navigationBar: some View {
-        BottomGlassTabBar(items: Self.tabItems, selection: tabSelection,
+        BottomGlassTabBar(items: tabItems, selection: tabSelection,
                           deviceCount: model.data.isLive ? model.data.devices.count : nil,
                           unread: model.data.isLive ? model.threads.reduce(0) { $0 + $1.unreadCount } : 0)
             .padding(.bottom, Theme.tabBarBottomInset)
@@ -272,12 +242,14 @@ public struct ShellView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private static let tabItems: [BottomGlassTabBar.Item] = [
-        .init(id: 0, title: "概览", symbol: "antenna.radiowaves.left.and.right"),
-        .init(id: 1, title: "设备", symbol: "laptopcomputer.and.iphone"),
-        .init(id: 2, title: "控制", symbol: "slider.horizontal.3"),
-        .init(id: 3, title: "短信", symbol: "message.fill")
-    ]
+    private var tabItems: [BottomGlassTabBar.Item] {
+        [
+            .init(id: 0, title: L10n.t("概览", "Overview"), symbol: "antenna.radiowaves.left.and.right"),
+            .init(id: 1, title: L10n.t("设备", "Devices"), symbol: "laptopcomputer.and.iphone"),
+            .init(id: 2, title: L10n.t("控制", "Controls"), symbol: "slider.horizontal.3"),
+            .init(id: 3, title: L10n.t("短信", "SMS"), symbol: "message.fill")
+        ]
+    }
 }
 
 /// Observable view model for the shell. The concrete app subclasses/feeds this with a
@@ -316,7 +288,6 @@ public struct ShellView: View {
     public var ddnsLoaded = false
     public var portMappingsLoaded = false
     public var advancedBusy = false
-
 
     public var draftAddress: String
     public var draftUsername: String
@@ -392,11 +363,8 @@ public struct ShellView: View {
     public var saveReboot: (Bool, String, String) -> Void = { _, _, _ in }
     public var saveLED: (Bool) -> Void = { _ in }
     public var saveFan: (FanMode) -> Void = { _ in }
-    /// Fired when the controls tab becomes visible, so settings are read on entry rather
-    /// than on every 1 Hz traffic refresh.
     public var onDevicesSelected: () -> Void = {}
     public var onControlsSelected: () -> Void = {}
-    /// Fired when the SMS tab becomes visible, so the first get_sms_data read is immediate.
     public var onSMSSelected: () -> Void = {}
     public var quit: () -> Void = {}
     public var refreshNow: () -> Void = {}
@@ -409,7 +377,6 @@ public struct ShellView: View {
         self.cells = cells; self.lockMode = lockMode
         self.draftAddress = address; self.draftUsername = username; self.draftPassword = password
         self.menuBarStyle = menuBarStyle
-
     }
 
     /// Explicit disconnect/router changes reset drafts; stale samples never do.

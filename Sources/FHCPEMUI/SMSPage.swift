@@ -1,10 +1,7 @@
 import SwiftUI
 import FHCPECore
 
-/// SMS, structured like a mobile messaging app:
-/// Level 1 (`threads`): conversation list
-/// Level 2 (`thread` / `compose`): unified full-interactive IM chat window that handles both
-/// receiving/viewing history and sending messages (including inline recipient entry for new chats).
+/// SMS page with shadcn thread cards, high-contrast IM message bubbles, and crisp bottom composer.
 public struct SMSPage: View {
     public enum Route: Equatable { case threads, thread, compose }
 
@@ -16,7 +13,6 @@ public struct SMSPage: View {
     public let isLive: Bool
     @Binding public var draftNumber: String
     @Binding public var draftBody: String
-    /// Text of the inline IM input bar in the conversation window.
     @Binding public var replyBody: String
     public let onReload: () -> Void
     public let onSend: () -> Void
@@ -36,7 +32,7 @@ public struct SMSPage: View {
                 onCompose: @escaping () -> Void, onMarkRead: @escaping (SMSThread) -> Void,
                 onSendReply: @escaping (SMSThread, String) -> Void) {
         self.threads = threads; self.route = route; self.selectedThread = selectedThread
-        self.busy = busy;
+        self.busy = busy
         self.lastSync = lastSync; self.isLive = isLive
         self._draftNumber = draftNumber; self._draftBody = draftBody
         self._replyBody = replyBody
@@ -46,7 +42,6 @@ public struct SMSPage: View {
         self.onSendReply = onSendReply
     }
 
-    /// Resolves either the explicitly selected thread or an existing thread matching the typed recipient number.
     private var activeThread: SMSThread? {
         guard isLive else { return nil }
         if let selectedThread { return selectedThread }
@@ -72,92 +67,75 @@ public struct SMSPage: View {
 
     private var disconnectedState: some View {
         VStack(spacing: 0) {
-            PanelHeading("短信会话")
-                .padding(.horizontal, Theme.contentPadding)
-                .padding(.bottom, Theme.Space.s)
-            VStack(spacing: Theme.Space.s) {
-                Spacer(minLength: 0)
-                Image(systemName: "wifi.slash")
-                    .font(.system(size: 22, weight: .light))
-                    .foregroundStyle(Theme.inkMuted)
-                Text("设备已断开连接")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.inkSecondary)
-                Text("连接设备后可读取和发送短信")
-                    .font(Theme.footnote)
-                    .foregroundStyle(Theme.inkMuted)
-                    .multilineTextAlignment(.center)
-                Spacer(minLength: 0)
-            }
+            Spacer(minLength: 0)
+            ShadcnEmptyState(
+                symbol: "wifi.slash",
+                title: L10n.t("设备已断开连接", "Device Disconnected"),
+                subtitle: L10n.t("连接设备后可读取和发送短信。", "Connect to your CPE to read and send SMS messages.")
+            )
             .padding(.horizontal, Theme.contentPadding)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Level 1: conversations
+    // MARK: - Level 1: Conversations
 
     private var threadList: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                PanelHeading("短信会话")
+                PanelHeading(L10n.t("短信会话", "Messages"))
                 if let count = unreadTotal {
-                    Text("\(count)")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(Color.accentColor))
-                        .accessibilityLabel("\(count) 条未读")
+                    ShadcnBadge("\(count)", variant: .accent, compact: true)
+                        .accessibilityLabel(L10n.t("\(count) 条未读", "\(count) unread"))
                 }
                 if let lastSync {
-                    Text("同步 \(Self.syncTimeFormatter.string(from: lastSync))")
+                    Text(L10n.t("同步 \(Self.syncTimeFormatter.string(from: lastSync))",
+                                "Synced \(Self.syncTimeFormatter.string(from: lastSync))"))
                         .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(Theme.inkSecondary)
-                        .accessibilityLabel("短信上次同步 \(Self.syncTimeFormatter.string(from: lastSync))")
+                        .foregroundStyle(ShadcnTokens.subtleForeground)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
                 Button(action: onReload) {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.inkSecondary)
-                        .frame(width: 26, height: 26)
-                        .background(Theme.panelFill, in: CapsulePanelShape(maxRadius: 999))
-                        .overlay(CapsulePanelShape(maxRadius: 999).strokeBorder(Theme.hairlineStrong, lineWidth: 0.75))
-                        .contentShape(CapsulePanelShape(maxRadius: 999))
+                        .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(.plain)
-                .help("重新读取短信")
-                .accessibilityLabel("重新读取短信")
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
+                .help(L10n.t("重新读取短信", "Reload messages"))
+                .accessibilityLabel(L10n.t("重新读取短信", "Reload messages"))
+
                 Button(action: onCompose) {
                     Image(systemName: "square.and.pencil")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 26, height: 26)
-                        .background(Theme.panelFill, in: CapsulePanelShape(maxRadius: 999))
-                        .overlay(CapsulePanelShape(maxRadius: 999).strokeBorder(Theme.hairlineStrong, lineWidth: 0.75))
-                        .contentShape(CapsulePanelShape(maxRadius: 999))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(ShadcnTokens.accentInk)
                 }
-                .buttonStyle(.plain)
-                .help("新消息")
-                .accessibilityLabel("新消息")
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
+                .help(L10n.t("新消息", "New message"))
+                .accessibilityLabel(L10n.t("新消息", "New message"))
             }
             .padding(.horizontal, Theme.contentPadding)
-            .padding(.top, 0)
+            .padding(.top, 10)
             .padding(.bottom, 8)
 
             if threads.isEmpty {
                 emptyState
             } else {
                 ScrollView(.vertical) {
-                    Panel(padding: 4, spacing: 0) {
+                    ShadcnCard(padding: 4, spacing: 0) {
                         ForEach(threads) { thread in
-                            threadRow(thread)
+                            SMSThreadRow(
+                                thread: thread,
+                                initial: initial(of: thread.phone),
+                                timeText: shortTime(thread.lastMessage?.date),
+                                isLive: isLive
+                            ) {
+                                onSelect(thread)
+                                onMarkRead(thread)
+                            }
                             if thread.id != threads.last?.id {
-                                Rectangle()
-                                    .fill(Theme.hairline)
-                                    .frame(height: 0.5)
-                                    .padding(.leading, 48)
-                                    .padding(.trailing, 8)
+                                ShadcnSeparator(leadingInset: 48, trailingInset: 8)
                             }
                         }
                     }
@@ -166,7 +144,6 @@ public struct SMSPage: View {
                 }
                 .scrollIndicators(.automatic)
             }
-
         }
     }
 
@@ -175,68 +152,7 @@ public struct SMSPage: View {
         return total > 0 ? total : nil
     }
 
-    private func threadRow(_ thread: SMSThread) -> some View {
-        Button {
-            guard isLive else { return }
-            onSelect(thread)
-            onMarkRead(thread)
-        } label: {
-            HStack(alignment: .top, spacing: 10) {
-                ZStack(alignment: .topTrailing) {
-                    ZStack {
-                        Circle().fill(Color.accentColor.opacity(0.14))
-                        Circle().strokeBorder(Color.accentColor.opacity(0.30), lineWidth: 0.75)
-                        Text(initial(of: thread.phone))
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(Color.accentColor)
-                    }
-                    .frame(width: 32, height: 32)
-                    if thread.unreadCount > 0 {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .frame(width: 8.5, height: 8.5)
-                            .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.2))
-                            .offset(x: 1, y: -1)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(thread.phone)
-                            .font(.system(size: 12.5, weight: thread.unreadCount > 0 ? .bold : .semibold))
-                            .foregroundStyle(.primary)
-                        if thread.messages.count > 1 {
-                            Text("\(thread.messages.count)")
-                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(Theme.inkSecondary)
-                                .padding(.horizontal, 4.5)
-                                .padding(.vertical, 1)
-                                .background(Color.primary.opacity(0.07), in: Capsule())
-                        }
-                        Spacer(minLength: 0)
-                        Text(shortTime(thread.lastMessage?.date))
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(Theme.inkSecondary)
-                    }
-                    Text(thread.preview)
-                        .font(.system(size: 11, weight: thread.unreadCount > 0 ? .medium : .regular))
-                        .foregroundStyle(thread.unreadCount > 0
-                                         ? AnyShapeStyle(.primary)
-                                         : AnyShapeStyle(Theme.inkSecondary))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(thread.phone)，\(thread.preview)")
-        .accessibilityValue(thread.unreadCount > 0 ? "\(thread.unreadCount) 条未读" : "")
-    }
-
-    // MARK: - Level 2: Unified Interactive Mobile IM Window
+    // MARK: - Level 2: IM Chat Window
 
     private var imWindow: some View {
         VStack(spacing: 0) {
@@ -245,7 +161,7 @@ public struct SMSPage: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     if let thread = activeThread, !thread.messages.isEmpty {
-                        LazyVStack(spacing: 9) {
+                        LazyVStack(spacing: 10) {
                             ForEach(thread.messages) { message in
                                 bubble(message)
                                     .id(message.id)
@@ -265,8 +181,6 @@ public struct SMSPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .task(id: activeThread.map { "\($0.id):\($0.messages.last?.id ?? "")" }) {
-                    // The first LazyVStack layout must include the last timestamp before
-                    // a programmatic scroll. A cancelled conversation must not scroll later.
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     scrollToBottom(proxy)
@@ -276,10 +190,8 @@ public struct SMSPage: View {
         }
     }
 
-    /// Top bar of the IM window: shows the contact number when viewing a thread, or an inline
-    /// recipient input capsule when starting a new conversation.
     private var imHeaderBar: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 0) {
             Group {
                 if let selectedThread {
                     SymmetricSMSHeaderLayout(spacing: 8, maximumCenterWidth: 220) {
@@ -295,49 +207,33 @@ public struct SMSPage: View {
                 }
             }
             .padding(.horizontal, Theme.contentPadding)
-            .padding(.bottom, 4)
+            .padding(.vertical, 8)
 
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 0.5)
-                .padding(.horizontal, Theme.contentPadding)
+            ShadcnSeparator()
         }
     }
 
     private var imBackButton: some View {
-        let pill = CapsulePanelShape(maxRadius: 999)
-        return Button(action: onBack) {
-            HStack(spacing: 4) {
+        Button(action: onBack) {
+            HStack(spacing: 3) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("会话")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
+                Text(L10n.t("会话", "Chats"))
+                    .font(.system(size: 11, weight: .medium))
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(Theme.panelFill, in: pill)
-            .overlay(pill.strokeBorder(Theme.hairlineStrong, lineWidth: 0.75))
-            .contentShape(pill)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("返回短信会话列表")
+        .buttonStyle(ShadcnButtonStyle(.outline, size: .sm))
+        .accessibilityLabel(L10n.t("返回短信会话列表", "Back to messages"))
     }
 
     private var imReloadButton: some View {
-        let pill = CapsulePanelShape(maxRadius: 999)
-        return Button(action: onReload) {
+        Button(action: onReload) {
             Image(systemName: "arrow.clockwise")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(Theme.inkSecondary)
-                .frame(width: 28, height: 28)
-                .background(Theme.panelFill, in: pill)
-                .overlay(pill.strokeBorder(Theme.hairlineStrong, lineWidth: 0.75))
-                .contentShape(pill)
+                .font(.system(size: 11, weight: .semibold))
         }
-        .buttonStyle(.plain)
-        .help("同步最新短信")
-        .accessibilityLabel("同步最新短信")
+        .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
+        .help(L10n.t("同步最新短信", "Sync messages"))
+        .accessibilityLabel(L10n.t("同步最新短信", "Sync messages"))
     }
 
     private func imThreadTitle(_ thread: SMSThread) -> some View {
@@ -345,15 +241,16 @@ public struct SMSPage: View {
             ViewThatFits(in: .horizontal) {
                 imPhoneText(thread.phone)
                 OverflowPhoneTitle(phone: thread.phone)
-                .frame(height: 16)
-                .accessibilityIdentifier("sms.phoneOverflow")
-                .id(thread.id)
+                    .frame(height: 16)
+                    .accessibilityIdentifier("sms.phoneOverflow")
+                    .id(thread.id)
             }
             .frame(maxWidth: .infinity)
             .frame(height: 16)
-            Text("共 \(thread.messages.count) 条消息")
+            Text(L10n.t("共 \(thread.messages.count) 条消息",
+                        thread.messages.count == 1 ? "1 message" : "\(thread.messages.count) messages"))
                 .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(Theme.inkSecondary)
+                .foregroundStyle(ShadcnTokens.mutedForeground)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -361,69 +258,59 @@ public struct SMSPage: View {
 
     private func imPhoneText(_ phone: String) -> some View {
         Text(phone)
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(.primary)
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(ShadcnTokens.foreground)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
     }
 
     private var imRecipientInput: some View {
-        let pill = CapsulePanelShape(maxRadius: 999)
+        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
         return SymmetricSMSHeaderLayout(spacing: 6) {
-            Text("收件人:")
+            Text(L10n.t("收件人:", "To:"))
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Theme.inkSecondary)
-            TextField("输入号码，例如 10010", text: $draftNumber)
+                .foregroundStyle(ShadcnTokens.mutedForeground)
+            TextField(L10n.t("输入号码，例如 10010", "Phone number, e.g. 10010"), text: $draftNumber)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.primary)
+                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(ShadcnTokens.foreground)
                 .multilineTextAlignment(.center)
-                .accessibilityLabel("接收号码")
+                .accessibilityLabel(L10n.t("接收号码", "Recipient phone number"))
             if !draftNumber.isEmpty {
                 Button { draftNumber = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.inkMuted)
+                        .foregroundStyle(ShadcnTokens.subtleForeground)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清除接收号码")
+                .accessibilityLabel(L10n.t("清除接收号码", "Clear recipient"))
             } else {
                 Color.clear.frame(width: 0, height: 0)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 9)
         .frame(height: 28)
-        .background(Theme.panelFill, in: pill)
-        .overlay(pill.strokeBorder(Color.accentColor.opacity(0.42), lineWidth: 0.85))
+        .background(ShadcnTokens.inputBackground, in: shape)
+        .overlay(shape.strokeBorder(ShadcnTokens.accentBorder, lineWidth: 1))
     }
 
     private var imEmptyConversationState: some View {
-        VStack(spacing: 8) {
-            Spacer(minLength: 48)
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.12))
-                    .frame(width: 44, height: 44)
-                Image(systemName: "message.and.waveform.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-            }
-            let target = draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-            Text(target.isEmpty ? "新建短信会话" : "发送至 \(target)")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(.primary)
-            Text(target.isEmpty ? "在顶部填写接收号码，通过下方输入框直接发送" : "暂无历史消息，发送后将在此处实时对话")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(Theme.inkSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 28)
-            Spacer(minLength: 48)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let target = draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ShadcnEmptyState(
+            symbol: "message.and.waveform",
+            title: target.isEmpty
+                ? L10n.t("新建短信会话", "New Message")
+                : L10n.t("发送至 \(target)", "Send to \(target)"),
+            subtitle: target.isEmpty
+                ? L10n.t("在顶部填写接收号码，通过下方输入框直接发送。",
+                         "Enter a recipient above and type your message below.")
+                : L10n.t("暂无历史消息，发送后将在此处显示对话记录。",
+                         "No previous messages. Sent replies will appear here.")
+        )
+        .padding(.top, 24)
     }
 
-    /// Unified bottom IM input bar for both existing threads and new conversations.
     private var imInputBar: some View {
         let textBinding = Binding<String>(
             get: { selectedThread != nil ? replyBody : (draftBody.isEmpty ? replyBody : draftBody) },
@@ -435,44 +322,46 @@ public struct SMSPage: View {
         let currentText = textBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let targetPhone = (selectedThread?.phone ?? draftNumber).trimmingCharacters(in: .whitespacesAndNewlines)
         let canSend = isLive && !busy && !currentText.isEmpty && !targetPhone.isEmpty
-        let placeholder = targetPhone.isEmpty ? "输入短信内容…" : "发送给 \(targetPhone)…"
+        let placeholder = targetPhone.isEmpty
+            ? L10n.t("输入短信内容…", "Write a message…")
+            : L10n.t("发送给 \(targetPhone)…", "Message \(targetPhone)…")
+        let barShape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.card, style: .continuous)
 
-        return VStack(spacing: 5) {
-            HStack(spacing: 6) {
-                TextField(placeholder, text: textBinding)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(.primary)
-                    .onSubmit { submitIMMessage() }
-                    .accessibilityLabel("短信内容")
-                Text("\(textBinding.wrappedValue.count) 字")
-                    .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Theme.inkMuted)
-                Button { submitIMMessage() } label: {
-                    if busy {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(canSend
-                                             ? AnyShapeStyle(Color.accentColor)
-                                             : AnyShapeStyle(Theme.inkMuted.opacity(0.55)))
-                    }
+        return HStack(spacing: 6) {
+            TextField(placeholder, text: textBinding)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(ShadcnTokens.foreground)
+                .onSubmit { submitIMMessage() }
+                .accessibilityLabel(L10n.t("短信内容", "Message text"))
+
+            Text(L10n.t("\(textBinding.wrappedValue.count) 字", "\(textBinding.wrappedValue.count) chars"))
+                .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(ShadcnTokens.subtleForeground)
+                .lineLimit(1)
+                .fixedSize()
+
+            Button { submitIMMessage() } label: {
+                if busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 11, weight: .bold))
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .accessibilityLabel("发送短信")
             }
-            .padding(.horizontal, 11)
-            .frame(height: 32)
-            .background(Theme.panelFill, in: CapsulePanelShape(maxRadius: 999))
-            .overlay(CapsulePanelShape(maxRadius: 999)
-                .strokeBorder(Theme.hairlineStrong, lineWidth: 0.85))
-            .shadow(color: Theme.panelShadow, radius: 5, y: 2)
+            .buttonStyle(ShadcnButtonStyle(.accent, size: .iconSm))
+            .disabled(!canSend)
+            .accessibilityLabel(L10n.t("发送短信", "Send SMS"))
         }
+        .padding(.leading, 10)
+        .padding(.trailing, 5)
+        .frame(height: 34)
+        .background(ShadcnTokens.card, in: barShape)
+        .overlay(barShape.strokeBorder(ShadcnTokens.borderStrong, lineWidth: 1))
+        .shadow(color: ShadcnTokens.shadow, radius: 4, x: 0, y: 1)
         .padding(.horizontal, Theme.contentPadding)
-        .padding(.top, 4)
-        .padding(.bottom, 4)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
     }
 
     private func submitIMMessage() {
@@ -496,9 +385,9 @@ public struct SMSPage: View {
     }
 
     private func bubble(_ message: SMSMessage) -> some View {
-        let bubbleShape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        let bubbleShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return HStack(alignment: .bottom, spacing: 0) {
-            if message.isSent { Spacer(minLength: 38) }
+            if message.isSent { Spacer(minLength: 42) }
             VStack(alignment: message.isSent ? .trailing : .leading, spacing: 3) {
                 Text(message.body)
                     .font(.system(size: 11.5, weight: .regular))
@@ -509,50 +398,53 @@ public struct SMSPage: View {
                     .padding(.horizontal, 11)
                     .padding(.vertical, 8)
                     .background(
-                        bubbleShape
-                            .fill(message.isSent ? Color.accentColor : Theme.surface)
+                        bubbleShape.fill(message.isSent ? ShadcnTokens.accent : ShadcnTokens.card)
                     )
                     .overlay(
-                        bubbleShape
-                            .strokeBorder(message.isSent ? Color.accentColor.opacity(0.25) : Theme.hairlineStrong, lineWidth: 0.75)
+                        bubbleShape.strokeBorder(
+                            message.isSent ? ShadcnTokens.accent : ShadcnTokens.border,
+                            lineWidth: 1
+                        )
                     )
-                    .shadow(color: Color.black.opacity(message.isSent ? 0.08 : 0.04), radius: 3, y: 1)
-                    .foregroundStyle(message.isSent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .shadow(color: ShadcnTokens.shadow, radius: 2, x: 0, y: 1)
+                    .foregroundStyle(message.isSent ? Color.white : ShadcnTokens.foreground)
                 HStack(spacing: 4) {
                     if message.isSent {
-                        Text(message.id.hasPrefix("local-sent-") ? "发送中" : "已发送")
+                        Text(message.id.hasPrefix("local-sent-")
+                             ? L10n.t("发送中", "Sending")
+                             : L10n.t("已发送", "Sent"))
                             .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(Theme.inkMuted)
+                            .foregroundStyle(ShadcnTokens.subtleForeground)
                     }
                     Text(shortTime(message.date))
                         .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(Theme.inkSecondary)
+                        .foregroundStyle(ShadcnTokens.mutedForeground)
                         .lineLimit(1)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if !message.isSent { Spacer(minLength: 38) }
+            if !message.isSent { Spacer(minLength: 42) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(message.isSent ? "已发送" : "已接收")，\(message.body)")
+        .accessibilityLabel(L10n.t(
+            "\(message.isSent ? "已发送" : "已接收")，\(message.body)",
+            "\(message.isSent ? "Sent" : "Received"), \(message.body)"
+        ))
     }
 
     // MARK: - Helpers
 
     private var emptyState: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             Spacer(minLength: 0)
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(Theme.inkMuted)
-            Text("没有可读取的短信")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.inkSecondary)
-            Button("重新读取", action: onReload)
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.tint)
+            ShadcnEmptyState(
+                symbol: "bubble.left.and.bubble.right",
+                title: L10n.t("没有可读取的短信", "No Messages"),
+                subtitle: L10n.t("设备暂未返回任何短信会话。", "No SMS conversations were returned by the device."),
+                actionTitle: L10n.t("重新读取", "Reload"),
+                onAction: onReload
+            )
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -563,7 +455,6 @@ public struct SMSPage: View {
         return String(phone.prefix(1))
     }
 
-    /// `yyyy/MM/dd HH:mm:ss` → `HH:mm` for today, `MM/dd HH:mm` otherwise.
     private func shortTime(_ raw: String?) -> String {
         guard let raw, raw.count >= 16 else { return raw ?? "" }
         let parts = raw.split(separator: " ")
@@ -588,8 +479,77 @@ public struct SMSPage: View {
     }()
 }
 
-/// Keeps the middle view at the page's center while preserving each control's natural
-/// size. The wider side determines both reserved wings, including for recipient entry.
+private struct SMSThreadRow: View {
+    let thread: SMSThread
+    let initial: String
+    let timeText: String
+    let isLive: Bool
+    let onSelect: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
+        Button {
+            guard isLive else { return }
+            onSelect()
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                ZStack(alignment: .topTrailing) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(thread.unreadCount > 0 ? ShadcnTokens.accentFill : ShadcnTokens.muted)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(thread.unreadCount > 0 ? ShadcnTokens.accentBorder : ShadcnTokens.border, lineWidth: 0.75)
+                        Text(initial)
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(thread.unreadCount > 0 ? ShadcnTokens.accentInk : ShadcnTokens.mutedForeground)
+                    }
+                    .frame(width: 32, height: 32)
+                    if thread.unreadCount > 0 {
+                        Circle()
+                            .fill(ShadcnTokens.accent)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().strokeBorder(ShadcnTokens.card, lineWidth: 1.5))
+                            .offset(x: 2, y: -2)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text(thread.phone)
+                            .font(.system(size: 12.5, weight: thread.unreadCount > 0 ? .bold : .semibold))
+                            .foregroundStyle(ShadcnTokens.foreground)
+                            .lineLimit(1)
+                        if thread.messages.count > 1 {
+                            ShadcnBadge("\(thread.messages.count)", variant: .secondary, compact: true)
+                        }
+                        Spacer(minLength: 4)
+                        Text(timeText)
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundStyle(ShadcnTokens.subtleForeground)
+                            .fixedSize()
+                    }
+                    Text(thread.preview)
+                        .font(.system(size: 11, weight: thread.unreadCount > 0 ? .medium : .regular))
+                        .foregroundStyle(thread.unreadCount > 0 ? ShadcnTokens.foreground : ShadcnTokens.mutedForeground)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+            .background(hovering ? ShadcnTokens.cardHover : .clear, in: shape)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel("\(thread.phone), \(thread.preview)")
+        .accessibilityValue(thread.unreadCount > 0
+                            ? L10n.t("\(thread.unreadCount) 条未读", "\(thread.unreadCount) unread")
+                            : "")
+    }
+}
+
 private struct SymmetricSMSHeaderLayout: Layout {
     var spacing: CGFloat
     var maximumCenterWidth: CGFloat = .infinity
@@ -623,8 +583,6 @@ private struct SymmetricSMSHeaderLayout: Layout {
     }
 }
 
-/// Resolve the initial offset after row measurement, while short conversations retain
-/// the existing top alignment. Later messages are handled by the cancellable scroll task.
 private struct MessageInitialScrollAnchor: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if #available(macOS 15.0, *) {

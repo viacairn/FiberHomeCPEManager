@@ -7,7 +7,6 @@ struct MobileNetworkSection: View {
     let onSetAirplane: (Bool) -> Void
     let onSetCellular: (Bool) -> Void
     let onSaveAntenna: (Bool, AntennaType) -> Void
-    @State private var antennaMenuOpen = false
 
     private enum AntennaOption: Hashable {
         case off
@@ -15,7 +14,7 @@ struct MobileNetworkSection: View {
 
         var title: String {
             switch self {
-            case .off: "关闭"
+            case .off: L10n.t("关闭", "Off")
             case .mode(let type): type.title
             }
         }
@@ -30,123 +29,109 @@ struct MobileNetworkSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            PanelHeading("移动网络")
-            Panel(padding: 10, spacing: 7) {
+            PanelHeading(L10n.t("移动网络", "Mobile Network"))
+            ShadcnCard(padding: 10, spacing: 8) {
                 if let state {
-                    switchRow("飞行模式", symbol: "airplane", value: state.airplaneMode,
-                              enabled: !busy, action: onSetAirplane)
-                    separator
-                    switchRow("蜂窝数据", symbol: "antenna.radiowaves.left.and.right",
+                    switchRow(L10n.t("飞行模式", "Airplane Mode"),
+                              symbol: "airplane",
+                              value: state.airplaneMode,
+                              enabled: !busy,
+                              action: onSetAirplane)
+                    ShadcnSeparator()
+                    switchRow(L10n.t("蜂窝数据", "Cellular Data"),
+                              symbol: "antenna.radiowaves.left.and.right",
                               value: state.cellularDataEnabled,
-                              enabled: !busy && !state.cellularBlocked, action: onSetCellular)
+                              enabled: !busy && !state.cellularBlocked,
+                              action: onSetCellular)
                     if state.cellularBlocked {
-                        Text(state.airplaneMode ? "飞行模式下蜂窝数据不可用" : "运营商限制了蜂窝设置")
-                            .font(Theme.footnote).foregroundStyle(Theme.inkMuted)
+                        ShadcnAlert(
+                            .info,
+                            message: state.airplaneMode
+                                ? L10n.t("飞行模式下蜂窝数据不可用。", "Cellular data is unavailable in Airplane Mode.")
+                                : L10n.t("运营商限制了蜂窝数据设置。", "Cellular settings are restricted by the carrier.")
+                        )
                     }
-                    separator
+                    ShadcnSeparator()
                     antennaRow(state: state)
                 } else {
-                    ForEach(["飞行模式", "蜂窝数据", "5G NR 外置天线"], id: \.self) { title in
+                    ForEach([
+                        L10n.t("飞行模式", "Airplane Mode"),
+                        L10n.t("蜂窝数据", "Cellular Data"),
+                        L10n.t("5G NR 外置天线", "5G External Antenna")
+                    ], id: \.self) { title in
                         HStack {
-                            Text(title).font(Theme.label)
+                            Text(title)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(ShadcnTokens.mutedForeground)
                             Spacer(minLength: 0)
-                            Text("—").foregroundStyle(Theme.inkMuted)
+                            Text("—").foregroundStyle(ShadcnTokens.subtleForeground)
                         }
+                        .frame(height: Theme.inlineControlRowHeight)
                     }
                 }
             }
         }
-        .onChange(of: busy) { _, busy in
-            if busy { antennaMenuOpen = false }
-        }
-        .onChange(of: state) { _, _ in antennaMenuOpen = false }
-        .onDisappear { antennaMenuOpen = false }
     }
 
-    private var separator: some View { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
-
-    private func selectedAntennaOption(for state: MobileNetworkState) -> AntennaOption? {
-        guard state.antennaEnabled else { return .off }
-        guard let type = state.antennaType else { return nil }
+    private func selectedAntennaOption(for state: MobileNetworkState) -> AntennaOption {
+        guard state.antennaEnabled, let type = state.antennaType else { return .off }
         return .mode(type)
     }
 
     private func antennaRow(state: MobileNetworkState) -> some View {
         let current = selectedAntennaOption(for: state)
-        return HStack(spacing: 6) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Theme.inkSecondary)
-                .frame(width: 16)
-            Text("5G NR 外置天线")
-                .font(.system(size: 11.5, weight: .semibold))
-            Spacer(minLength: 0)
-            Button {
-                guard !busy else { return }
-                antennaMenuOpen.toggle()
-            } label: {
-                HStack(spacing: 5) {
-                    Text(current?.title ?? "—")
-                        .font(.system(size: 11, weight: .medium))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Theme.inkSecondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .disabled(busy)
-            .popover(isPresented: $antennaMenuOpen, arrowEdge: .bottom) {
-                VStack(spacing: 2) {
-                    ForEach(Self.antennaOptions, id: \.self) { option in
-                        Button {
-                            antennaMenuOpen = false
-                            guard !busy, current != option else { return }
-                            switch option {
-                            case .off:
-                                onSaveAntenna(false, state.antennaType ?? .automatic)
-                            case .mode(let type):
-                                onSaveAntenna(true, type)
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(option.title).font(.system(size: 11))
-                                Spacer(minLength: 0)
-                                if current == option {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(Color.accentColor)
-                                        .accessibilityHidden(true)
-                                }
-                            }
-                            .padding(.horizontal, 8)
-                            .frame(width: 116, height: 24)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(busy)
-                        .accessibilityValue(current == option ? "已选择" : "")
-                    }
-                }
-                .padding(6)
-            }
-            .accessibilityLabel("5G NR 外置天线：\(current?.title ?? "—")")
+        let options = Self.antennaOptions.map {
+            ShadcnSelect<AntennaOption>.Option(id: $0, title: $0.title)
         }
-        .frame(height: Theme.inlineControlRowHeight)
+        return HStack(spacing: 8) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(ShadcnTokens.mutedForeground)
+                .frame(width: 16)
+            Text(L10n.t("5G NR 外置天线", "5G External Antenna"))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(ShadcnTokens.foreground)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Spacer(minLength: 4)
+            ShadcnSelect(
+                options: options,
+                selection: .constant(current),
+                popoverWidth: 152,
+                height: 26,
+                arrowEdge: .bottom
+            ) { option in
+                guard !busy, current != option else { return }
+                switch option {
+                case .off:
+                    onSaveAntenna(false, state.antennaType ?? .automatic)
+                case .mode(let type):
+                    onSaveAntenna(true, type)
+                }
+            }
+            .disabled(busy)
+            .accessibilityLabel(L10n.t("5G NR 外置天线：\(current.title)", "5G External Antenna: \(current.title)"))
+        }
+        .frame(minHeight: Theme.inlineControlRowHeight)
     }
 
     private func switchRow(_ title: String, symbol: String, value: Bool, enabled: Bool,
                            action: @escaping (Bool) -> Void) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Theme.inkSecondary).frame(width: 16)
-            Text(title).font(.system(size: 11.5, weight: .semibold))
-            Spacer(minLength: 0)
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(ShadcnTokens.mutedForeground)
+                .frame(width: 16)
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(ShadcnTokens.foreground)
+                .lineLimit(1)
+            Spacer(minLength: 4)
             Toggle(title, isOn: Binding(get: { value }, set: { action($0) }))
-                .labelsHidden().toggleStyle(.switch).controlSize(.mini)
-                .disabled(!enabled).accessibilityLabel(title)
+                .labelsHidden()
+                .toggleStyle(ShadcnSwitchStyle())
+                .disabled(!enabled)
+                .accessibilityLabel(title)
         }
         .frame(height: Theme.inlineControlRowHeight)
     }
@@ -160,30 +145,50 @@ struct NetworkServicesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            PanelHeading("网络服务")
-            Panel(padding: 4, spacing: 0) {
-                row("DDNS 设置", symbol: "globe", count: ddnsCount, action: onOpenDDNS)
-                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 30)
-                row("端口映射", symbol: "arrow.left.arrow.right", count: portCount, action: onOpenPorts)
+            PanelHeading(L10n.t("网络服务", "Network Services"))
+            ShadcnCard(padding: 4, spacing: 0) {
+                ServiceRow(title: L10n.t("DDNS 设置", "DDNS"),
+                           symbol: "globe", count: ddnsCount, action: onOpenDDNS)
+                ShadcnSeparator(leadingInset: 32, trailingInset: 8)
+                ServiceRow(title: L10n.t("端口映射", "Port Mapping"),
+                           symbol: "arrow.left.arrow.right", count: portCount, action: onOpenPorts)
             }
         }
     }
+}
 
-    private func row(_ title: String, symbol: String, count: Int?, action: @escaping () -> Void) -> some View {
+private struct ServiceRow: View {
+    let title: String
+    let symbol: String
+    let count: Int?
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.inkSecondary).frame(width: 18)
-                Text(title).font(.system(size: 11.5, weight: .semibold))
-                Spacer(minLength: 0)
-                Text(count.map(String.init) ?? "—")
-                    .font(Theme.footnote.monospacedDigit()).foregroundStyle(Theme.inkSecondary)
-                Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Theme.inkMuted)
+                Image(systemName: symbol)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(ShadcnTokens.mutedForeground)
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(ShadcnTokens.foreground)
+                Spacer(minLength: 4)
+                ShadcnBadge(count.map(String.init) ?? "—", variant: .secondary, compact: true)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(ShadcnTokens.subtleForeground)
             }
-            .padding(.horizontal, 6).frame(height: 32).contentShape(Rectangle())
+            .padding(.horizontal, 8)
+            .frame(height: 34)
+            .background(hovering ? ShadcnTokens.cardHover : .clear, in: shape)
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(title)，\(count.map { "\($0) 条" } ?? "未读取")")
+        .onHover { hovering = $0 }
+        .accessibilityLabel(L10n.t("\(title)，\(count.map { "\($0) 条" } ?? "未读取")",
+                                   "\(title), \(count.map { "\($0) rules" } ?? "not loaded")"))
     }
 }

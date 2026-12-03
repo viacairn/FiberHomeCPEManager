@@ -55,8 +55,10 @@ final class DeviceMenuView: NSView {
         self.isReserved = isReserved; self.canRemoveReservation = canRemoveReservation; self.onRemove = onRemove
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("\(device.name)，\(device.ip)，\(device.access.title)\(isReserved ? "，已绑定固定 IP" : "")")
-        setAccessibilityHelp("右键复制地址、管理固定 IP 或设备图标")
+        let reservedSuffix = isReserved ? L10n.t("，已绑定固定 IP", ", static IP assigned") : ""
+        setAccessibilityLabel("\(device.name), \(device.ip), \(device.access.title)\(reservedSuffix)")
+        setAccessibilityHelp(L10n.t("右键复制地址、管理固定 IP 或设备图标",
+                                    "Right-click to copy address, manage static IP, or choose device icon"))
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -71,7 +73,6 @@ final class DeviceMenuView: NSView {
 
     override func accessibilityPerformShowMenu() -> Bool {
         guard device != nil else { return false }
-        // Return to the AX caller before entering AppKit's nested menu-tracking loop.
         Task { @MainActor [weak self] in self?.presentMenu(event: nil) }
         return true
     }
@@ -91,31 +92,38 @@ final class DeviceMenuView: NSView {
 
     func makeMenuSnapshot() -> NSMenu? {
         guard let device, let onReserve, let onGlyph, let onCopy else { return nil }
-        let menu = DeviceActionMenu(title: "设备配置")
+        let menu = DeviceActionMenu(title: L10n.t("设备配置", "Device Actions"))
         menu.autoenablesItems = false
-        menu.append(isReserved ? "修改固定 IP…" : "设置固定 IP…", symbol: "pin", enabled: canReserveIP) { onReserve(device) }
+        menu.append(
+            isReserved ? L10n.t("修改固定 IP…", "Edit Static IP…") : L10n.t("设置固定 IP…", "Assign Static IP…"),
+            symbol: "pin",
+            enabled: canReserveIP
+        ) { onReserve(device) }
         if isReserved, let onRemove {
-            menu.append("解除固定 IP 绑定", symbol: "pin.slash", enabled: canRemoveReservation) { onRemove(device) }
+            menu.append(L10n.t("解除固定 IP 绑定", "Remove Static IP"), symbol: "pin.slash", enabled: canRemoveReservation) {
+                onRemove(device)
+            }
         }
         menu.addItem(.separator())
-        menu.append("复制 IP 地址", symbol: "doc.on.doc", enabled: !device.ip.isEmpty && device.ip != "—") {
+        menu.append(L10n.t("复制 IP 地址", "Copy IP Address"), symbol: "doc.on.doc", enabled: !device.ip.isEmpty && device.ip != "—") {
             onCopy(device.ip)
         }
         let mac = device.mac?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        menu.append("复制 MAC 地址", symbol: "doc.on.doc", enabled: !mac.isEmpty) {
+        menu.append(L10n.t("复制 MAC 地址", "Copy MAC Address"), symbol: "doc.on.doc", enabled: !mac.isEmpty) {
             onCopy(mac)
         }
         menu.addItem(.separator())
-        let icons = DeviceActionMenu(title: "设置图标")
+        let iconMenuTitle = L10n.t("设置图标", "Set Icon")
+        let icons = DeviceActionMenu(title: iconMenuTitle)
         icons.autoenablesItems = false
         for candidate in DeviceGlyph.allCases {
             let item = icons.append(candidate.title, symbol: candidate.symbol) { onGlyph(device, candidate) }
             item.state = glyph == candidate ? .on : .off
         }
-        let parent = NSMenuItem(title: "设置图标", action: nil, keyEquivalent: "")
+        let parent = NSMenuItem(title: iconMenuTitle, action: nil, keyEquivalent: "")
         parent.submenu = icons
         menu.addItem(parent)
-        menu.append("恢复自动识别") { onGlyph(device, nil) }
+        menu.append(L10n.t("恢复自动识别", "Reset to Auto Icon")) { onGlyph(device, nil) }
         return menu
     }
 }
@@ -128,7 +136,7 @@ private final class DeviceActionMenu: NSMenu {
     func append(_ title: String, symbol: String? = nil, enabled: Bool = true,
                 action: @escaping () -> Void) -> NSMenuItem {
         let handler = DeviceMenuAction(action)
-        handlers.append(handler) // NSMenuItem.target is weak: retain it for the whole menu.
+        handlers.append(handler)
         let item = NSMenuItem(title: title, action: #selector(DeviceMenuAction.invokeMenuAction), keyEquivalent: "")
         item.target = handler; item.isEnabled = enabled
         if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }

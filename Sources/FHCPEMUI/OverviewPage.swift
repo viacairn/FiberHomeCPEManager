@@ -1,8 +1,8 @@
 import SwiftUI
 import FHCPECore
 
-/// Overview page: network card, compact traffic metrics and a four-column cellular
-/// summary. The four traffic readings follow the committed v6 reference layout.
+/// Overview page: shadcn Zinc hero card, framed 2×2 traffic bento card, system stats card,
+/// and 4×3 cellular summary card.
 public struct OverviewPage: View {
     public let data: PageData
     public let onMoreInfo: () -> Void
@@ -13,7 +13,7 @@ public struct OverviewPage: View {
     }
 
     public var body: some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 8) {
             heroCard
             metricGrid
             connectionGrid
@@ -23,66 +23,79 @@ public struct OverviewPage: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.contentPadding)
+        .padding(.top, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: Hero card
 
-    /// Hero card: large carrier name + signal bars on the left, RAT/mode/band badges on the top right,
-    /// vertically aligned 蜂窝网 / 以太网 rows on the bottom left, and high-contrast uplink + status
-    /// badges stacked on the bottom right.
     private var heroCard: some View {
-        Panel(padding: 9, spacing: 6) {
+        ShadcnCard(padding: 11, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
                 if data.shouldShowCellularSummary {
-                    SignalBars(level: data.signalBars, activeColor: .accentColor,
-                               inactiveColor: Theme.inkMuted.opacity(0.35),
-                               barWidth: 4.0, gap: 2.5, unit: 3.5)
+                    SignalBars(level: data.signalBars, activeColor: ShadcnTokens.accentInk,
+                               inactiveColor: ShadcnTokens.borderStrong,
+                               barWidth: 3.5, gap: 2.5, unit: 3.2)
                 } else {
-                    Image(systemName: "cable.connector")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(heroTitle)
-                            .font(.system(size: 18.5, weight: .bold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        if let plmn = carrierPLMN {
-                            Text(plmn)
-                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(Theme.inkMuted)
-                        }
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(ShadcnTokens.wiredFill)
+                            .frame(width: 24, height: 24)
+                        Image(systemName: "cable.connector")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(ShadcnTokens.wiredInk)
                     }
                 }
-                Spacer(minLength: 6)
+
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(heroTitle)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(ShadcnTokens.foreground)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                    if let plmn = carrierPLMN {
+                        Text(plmn)
+                            .font(.system(size: 10, weight: .medium).monospacedDigit())
+                            .foregroundStyle(ShadcnTokens.subtleForeground)
+                            .fixedSize()
+                    }
+                }
+
+                Spacer(minLength: 4)
+
                 if data.isLive, data.hasCellularSignal {
                     HStack(spacing: 4) {
-                        heroBadge(data.network, tint: .accentColor)
+                        ShadcnBadge(data.network, variant: .accent, compact: true)
                         if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
-                            heroBadge(mode, tint: .accentColor)
+                            ShadcnBadge(mode, variant: .accent, compact: true)
                         }
                         if data.bandText != "—" {
-                            heroBadge(data.bandText, tint: Theme.inkSecondary)
+                            ShadcnBadge(data.bandText, variant: .secondary, compact: true)
                         }
                     }
                     .fixedSize()
                 }
             }
-            .frame(height: 22)
+            .frame(minHeight: 22)
 
-            Rectangle()
-                .fill(Theme.hairline)
-                .frame(height: 0.5)
+            ShadcnSeparator()
 
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    addressRow("蜂窝网", data.wanAddress,
-                               placeholder: data.isLive ? (data.hasCellularSignal ? "未连接" : "未插卡") : "—")
-                    addressRow("以太网", data.ethernetAddress,
-                               placeholder: data.isLive ? (data.ethernetConnected ? "已连接" : "未接入") : "—")
+            HStack(alignment: .center, spacing: 8) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 5) {
+                    addressGridRow(
+                        L10n.t("蜂窝网", "Cellular"),
+                        data.wanAddress,
+                        placeholder: data.isLive
+                            ? (data.hasCellularSignal ? L10n.t("未连接", "Disconnected") : L10n.t("未插卡", "No SIM"))
+                            : "—"
+                    )
+                    addressGridRow(
+                        L10n.t("以太网", "Ethernet"),
+                        data.ethernetAddress,
+                        placeholder: data.isLive
+                            ? (data.ethernetConnected ? L10n.t("已连接", "Connected") : L10n.t("未接入", "Unplugged"))
+                            : "—"
+                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -98,7 +111,7 @@ public struct OverviewPage: View {
     private var heroTitle: String {
         guard data.isLive else { return "—" }
         if !data.hasCellularSignal && data.ethernetConnected {
-            return "以太网宽带"
+            return L10n.t("以太网宽带", "Ethernet WAN")
         }
         guard let carrierPLMN else { return "—" }
         return CarrierMapper.displayName(for: carrierPLMN)
@@ -111,26 +124,17 @@ public struct OverviewPage: View {
         return plmn
     }
 
-    private func heroBadge(_ text: String, tint: Color) -> some View {
-        Text(text)
-            .font(.system(size: 9.5, weight: .bold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 6.5)
-            .frame(height: 19)
-            .background(Capsule().fill(tint.opacity(0.15)))
-            .overlay(Capsule().strokeBorder(tint.opacity(0.32), lineWidth: 0.6))
-    }
-
-    private func addressRow(_ label: String, _ value: String?, placeholder: String) -> some View {
-        HStack(spacing: 6) {
+    private func addressGridRow(_ label: String, _ value: String?, placeholder: String) -> some View {
+        GridRow {
             Text(label)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Theme.inkSecondary)
-                .frame(width: 36, alignment: .leading)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(ShadcnTokens.mutedForeground)
+                .lineLimit(1)
             Text(value ?? placeholder)
                 .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                .foregroundStyle(value == nil ? AnyShapeStyle(Theme.inkMuted) : AnyShapeStyle(Color.primary))
+                .foregroundStyle(value == nil ? ShadcnTokens.subtleForeground : ShadcnTokens.foreground)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .textSelection(.enabled)
         }
     }
@@ -146,175 +150,188 @@ public struct OverviewPage: View {
     }
 
     private var uplinkBadge: some View {
-        HStack(spacing: 4) {
-            Image(systemName: uplinkSymbol)
-                .font(.system(size: 9.5, weight: .bold))
-            Text(data.uplink.title)
-                .font(.system(size: 10, weight: .bold))
-        }
-        .foregroundStyle(Color.accentColor)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.accentColor.opacity(0.15)))
-        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.38), lineWidth: 0.6))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("当前上行模式：\(data.uplink.title)")
+        ShadcnBadge(data.uplink.title, variant: .accent, symbol: uplinkSymbol, compact: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(L10n.t("当前上行模式：\(data.uplink.title)", "Active uplink: \(data.uplink.title)"))
     }
 
-    /// Both uplinks are stated: each WAN reports its own `ConnectionStatus`.
-    private var heroStatus: (text: String, tone: StatusDot.Tone, tint: Color) {
-        guard data.isLive else { return ("设备未连接", .neutral, Theme.inkMuted) }
+    private var heroStatus: (text: String, dot: StatusDot.Tone, variant: ShadcnBadgeVariant) {
+        guard data.isLive else { return (L10n.t("设备未连接", "Offline"), .neutral, .secondary) }
         return switch (data.cellularConnected, data.ethernetConnected) {
-        case (true, true): ("已注册 · 双网在线", .positive, Theme.positive)
-        case (true, false): ("已注册", .positive, Theme.positive)
-        case (false, true): ("以太网在线", .positive, Theme.positive)
+        case (true, true): (L10n.t("已注册 · 双网在线", "Dual WAN Online"), .positive, .success)
+        case (true, false): (L10n.t("已注册", "Registered"), .positive, .success)
+        case (false, true): (L10n.t("以太网在线", "Ethernet Online"), .positive, .success)
         case (false, false):
             if data.hasCellularSignal {
-                ("搜索中", .warning, Theme.warning)
+                (L10n.t("搜索中", "Searching"), .warning, .warning)
             } else {
-                ("未注册", .negative, Theme.negative)
+                (L10n.t("未注册", "Unregistered"), .negative, .destructive)
             }
         }
     }
 
     private var heroStatusBadge: some View {
         let state = heroStatus
-        return HStack(spacing: 4.5) {
-            StatusDot(state.tone, size: 6)
-            Text(state.text)
-                .font(.system(size: 10, weight: .bold))
-        }
-        .foregroundStyle(state.tint)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(state.tint.opacity(0.16)))
-        .overlay(Capsule().strokeBorder(state.tint.opacity(0.38), lineWidth: 0.6))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("网络状态：\(state.text)")
+        return ShadcnBadge(state.text, variant: state.variant, dot: state.dot, compact: true)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(L10n.t("网络状态：\(state.text)", "Network status: \(state.text)"))
     }
 
-    // MARK: Metric grid
+    // MARK: Framed 2x2 Traffic Bento Card
 
     private var metricGrid: some View {
-        let valueFont = Font.system(size: 22, weight: .bold).monospacedDigit()
-        return Grid(horizontalSpacing: 8, verticalSpacing: 6) {
-            GridRow {
+        let valueFont = Font.system(size: 20, weight: .bold).monospacedDigit()
+        return ShadcnCard(padding: 0, spacing: 0) {
+            HStack(spacing: 0) {
                 MetricCell(value: rate(data.snapshot?.uploadBps), unit: rateUnit(data.snapshot?.uploadBps),
-                           caption: "上行速率", valueFont: valueFont,
+                           caption: L10n.t("上行速率", "Upload"), symbol: "arrow.up",
+                           valueFont: valueFont,
                            accessibilityValue: rateAccessibility(data.snapshot?.uploadBps))
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
+
+                Rectangle()
+                    .fill(ShadcnTokens.border)
+                    .frame(width: 1)
+
                 MetricCell(value: traffic(data.snapshot?.todayBytes), unit: trafficUnit(data.snapshot?.todayBytes),
-                           caption: "今日流量", valueFont: valueFont,
+                           caption: L10n.t("今日流量", "Today"), symbol: "sun.max",
+                           valueFont: valueFont,
                            accessibilityValue: trafficAccessibility(data.snapshot?.todayBytes))
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
             }
-            GridRow {
+            .fixedSize(horizontal: false, vertical: true)
+
+            ShadcnSeparator()
+
+            HStack(spacing: 0) {
                 MetricCell(value: rate(data.snapshot?.downloadBps), unit: rateUnit(data.snapshot?.downloadBps),
-                           caption: "下行速率", valueFont: valueFont,
+                           caption: L10n.t("下行速率", "Download"), symbol: "arrow.down",
+                           valueFont: valueFont,
                            accessibilityValue: rateAccessibility(data.snapshot?.downloadBps))
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
+
+                Rectangle()
+                    .fill(ShadcnTokens.border)
+                    .frame(width: 1)
+
                 MetricCell(value: traffic(data.snapshot?.monthBytes), unit: trafficUnit(data.snapshot?.monthBytes),
-                           caption: "本月流量", valueFont: valueFont,
+                           caption: L10n.t("本月流量", "This Month"), symbol: "calendar",
+                           valueFont: valueFont,
                            accessibilityValue: trafficAccessibility(data.snapshot?.monthBytes))
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 8)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .padding(9)
     }
 
-    /// Compact 2x2 Bento card: online devices, SMS count, uptime, module temperature.
+    // MARK: System Stats Card
+
     private var connectionGrid: some View {
-        Panel(padding: 8, spacing: 5) {
-            Grid(horizontalSpacing: 8, verticalSpacing: 5) {
+        ShadcnCard(padding: 9, spacing: 6) {
+            Grid(horizontalSpacing: 8, verticalSpacing: 6) {
                 GridRow {
-                    StatCell(label: "在线设备", value: data.deviceCount.map { "\($0) 台" })
-                    StatCell(label: "短信", value: data.smsCount.map { "\($0) 条" })
+                    StatCell(
+                        label: L10n.t("在线设备", "Devices"),
+                        value: data.deviceCount.map { L10n.t("\($0) 台", "\($0)") },
+                        symbol: "laptopcomputer"
+                    )
+                    StatCell(
+                        label: L10n.t("短信", "SMS"),
+                        value: data.smsCount.map { L10n.t("\($0) 条", "\($0)") },
+                        symbol: "message"
+                    )
                 }
                 GridRow {
-                    StatCell(label: "运行时间", value: data.uptimeText)
-                    StatCell(label: "模组温度", value: data.snapshot?.temperature.map { "\($0) ℃" })
+                    StatCell(
+                        label: L10n.t("运行时间", "Uptime"),
+                        value: data.uptimeText,
+                        symbol: "clock"
+                    )
+                    StatCell(
+                        label: L10n.t("模组温度", "Temp"),
+                        value: data.snapshot?.temperature.map { "\($0) °C" },
+                        symbol: "thermometer.medium"
+                    )
                 }
             }
         }
     }
 
-    /// A stat cell with the five-segment quality meter under the number.
+    // MARK: Cellular Summary
+
     private func signalCell(_ label: String, value: String?,
                             quality: (level: Int, tint: Color)) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 2.5) {
             Text(label)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(Theme.inkSecondary)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(ShadcnTokens.mutedForeground)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
                 .frame(height: 12)
             Text(value ?? "—")
-                .font(.system(size: 11.5, weight: .bold).monospacedDigit())
-                .foregroundStyle(value == nil ? Theme.inkMuted : Color.primary)
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(value == nil ? ShadcnTokens.subtleForeground : ShadcnTokens.foreground)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(height: 15)
+                .minimumScaleFactor(0.72)
+                .frame(height: 14)
             LevelMeter(level: quality.level, tint: quality.tint)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label) \(value ?? "未知")")
+        .accessibilityLabel("\(label) \(value ?? L10n.t("未知", "Unknown"))")
     }
 
-    /// Local sizing keeps the four-column summary readable without changing shared cells.
     private func cellularStat(_ label: String, value: String?) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 2.5) {
             Text(label)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(Theme.inkSecondary)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(ShadcnTokens.mutedForeground)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(height: 12)
             Text(value ?? "—")
-                .font(.system(size: 11.5, weight: .bold).monospacedDigit())
-                .foregroundStyle(value == nil ? Theme.inkMuted : Color.primary)
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(value == nil ? ShadcnTokens.subtleForeground : ShadcnTokens.foreground)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.72)
                 .textSelection(.enabled)
-                .frame(height: 15)
+                .frame(height: 14)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label) \(value ?? "未知")")
+        .accessibilityLabel("\(label) \(value ?? L10n.t("未知", "Unknown"))")
     }
 
-    // MARK: Cellular summary
-
     private var cellularSummary: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             HStack(spacing: 6) {
-                PanelHeading("蜂窝信息")
+                PanelHeading(L10n.t("蜂窝信息", "Cellular"))
                 let carrierCount = data.snapshot?.carrierCount
                 let aggregated = (carrierCount ?? 0) > 1
-                Text(carrierCount == nil ? "—" : (data.snapshot?.carrierAggregationLabel ?? "—"))
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(aggregated ? AnyShapeStyle(Color.accentColor)
-                                                : AnyShapeStyle(Theme.inkSecondary))
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill((aggregated ? Color.accentColor : Color.primary)
-                        .opacity(aggregated ? 0.15 : 0.08)))
-                    .overlay(Capsule().strokeBorder(aggregated ? Color.accentColor.opacity(0.32) : Theme.hairline, lineWidth: 0.5))
-                Spacer(minLength: 0)
+                ShadcnBadge(
+                    carrierCount == nil ? "—" : (data.snapshot?.carrierAggregationLabel ?? "—"),
+                    variant: aggregated ? .accent : .secondary,
+                    compact: true
+                )
+                Spacer(minLength: 4)
                 Button(action: onMoreInfo) {
                     HStack(spacing: 3) {
-                        Text("更多")
-                        Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .bold))
+                        Text(L10n.t("更多", "Details"))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
                     }
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(Theme.surface, in: CapsulePanelShape(maxRadius: 999))
-                    .overlay(CapsulePanelShape(maxRadius: 999).strokeBorder(Theme.hairlineStrong, lineWidth: 0.6))
-                    .contentShape(CapsulePanelShape(maxRadius: 999))
                 }
-                .buttonStyle(.plain)
-                .help("基站与小区、载波聚合与锁定配置")
-                .accessibilityLabel("更多")
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .xs))
+                .help(L10n.t("基站与小区、载波聚合与锁定配置", "Base stations, carrier aggregation, and radio locks"))
+                .accessibilityLabel(L10n.t("更多蜂窝详情", "More cellular details"))
             }
-            Panel(padding: 8, spacing: 6) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6), count: 4), spacing: 7) {
+
+            ShadcnCard(padding: 9, spacing: 0) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 6), count: 4), spacing: 8) {
                     signalCell("RSRP", value: FieldFormat.dbm(data.radio.rsrp),
                                quality: SignalQuality.rsrp(MetricFormatter.number(data.radio.rsrp)))
                     signalCell("RSRQ", value: FieldFormat.db(data.radio.rsrq),
@@ -324,16 +341,15 @@ public struct OverviewPage: View {
                     signalCell("RSSI", value: FieldFormat.dbm(data.radio.rssi),
                                quality: SignalQuality.rssi(MetricFormatter.number(data.radio.rssi)))
 
-                    // Identity from tracking area to cell, followed by radio channel.
                     cellularStat("TAC", value: data.radio.tac)
                     cellularStat(data.isNR ? "NCI" : "Cell ID", value: data.radio.cell.map(FieldFormat.hex))
                     cellularStat("PCI", value: data.radio.pci)
                     cellularStat(data.isNR ? "NR-ARFCN" : "EARFCN", value: data.radio.arfcn)
 
                     cellularStat("CQI", value: data.radio.cqi)
-                    cellularStat("QCI 承载等级", value: data.radio.qci)
-                    cellularStat("上行签约速率", value: ulAmbrText)
-                    cellularStat("下行签约速率", value: dlAmbrText)
+                    cellularStat(L10n.t("QCI 等级", "QCI"), value: data.radio.qci)
+                    cellularStat(L10n.t("上行签约", "UL AMBR"), value: ulAmbrText)
+                    cellularStat(L10n.t("下行签约", "DL AMBR"), value: dlAmbrText)
                 }
             }
         }
@@ -350,19 +366,14 @@ public struct OverviewPage: View {
         return MetricFormatter.bitRate(bits)?.unit
     }
     private func rateAccessibility(_ bits: Double?) -> String {
-        guard data.isLive, let value = MetricFormatter.bitRate(bits) else { return "无数据" }
+        guard data.isLive, let value = MetricFormatter.bitRate(bits) else {
+            return L10n.t("无数据", "No data")
+        }
         return "\(value.value) \(value.unit)"
     }
 
-    /// Contracted uplink rate from the AMBR node, e.g. "102 Mbps".
-    private var ulAmbrText: String? {
-        Self.formatAmbr(data.radio.ulAmbrKbps)
-    }
-
-    /// Contracted downlink rate from the AMBR node, e.g. "512 Mbps".
-    private var dlAmbrText: String? {
-        Self.formatAmbr(data.radio.dlAmbrKbps)
-    }
+    private var ulAmbrText: String? { Self.formatAmbr(data.radio.ulAmbrKbps) }
+    private var dlAmbrText: String? { Self.formatAmbr(data.radio.dlAmbrKbps) }
 
     private static func formatAmbr(_ kbps: Double?) -> String? {
         guard let kbps, kbps > 0 else { return nil }
@@ -379,19 +390,17 @@ public struct OverviewPage: View {
         return MetricFormatter.bytes(bytes)?.unit
     }
     private func trafficAccessibility(_ bytes: Double?) -> String {
-        guard data.isLive, let value = MetricFormatter.bytes(bytes) else { return "无数据" }
+        guard data.isLive, let value = MetricFormatter.bytes(bytes) else {
+            return L10n.t("无数据", "No data")
+        }
         return "\(value.value) \(value.unit)"
     }
 }
 
-// MARK: - Page view model
+// MARK: - Page View Model
 
-/// Everything a page needs, resolved once per render so views stay declarative and free
-/// of optional-chaining noise. `snapshot == nil` means "no live evidence": every value
-/// renders as "—" rather than a fabricated zero.
 public struct PageData: Sendable, Equatable {
     private var rawSnapshot: DeviceSnapshot?
-    /// A retained or late reading is never presented without a live session.
     public var snapshot: DeviceSnapshot? {
         get { isLive ? rawSnapshot : nil }
         set { rawSnapshot = newValue }
@@ -410,12 +419,14 @@ public struct PageData: Sendable, Equatable {
 
     public var isLive: Bool { connected && !stale && rawSnapshot != nil }
     public var model: String {
-        guard let snapshot, !snapshot.model.isEmpty else { return "待连接" }
+        guard let snapshot, !snapshot.model.isEmpty else { return L10n.t("待连接", "Not Connected") }
         return snapshot.model
     }
     public var statusText: String {
-        if connected { return stale ? "连接待确认" : "已连接" }
-        return "未连接"
+        if connected {
+            return stale ? L10n.t("连接待确认", "Reconnecting") : L10n.t("已连接", "Connected")
+        }
+        return L10n.t("未连接", "Disconnected")
     }
     public var network: String {
         guard isLive, let snapshot, !snapshot.network.isEmpty else { return "—" }
@@ -426,7 +437,6 @@ public struct PageData: Sendable, Equatable {
     public var signalBars: Int? { isLive ? snapshot?.signalBars : nil }
     public var deviceCount: Int? { isLive ? devices.count : nil }
 
-    /// True when the modem reports a SIM/carrier or any active RF measurement.
     public var hasCellularSignal: Bool {
         guard isLive else { return false }
         if cellularConnected { return true }
@@ -436,21 +446,16 @@ public struct PageData: Sendable, Equatable {
         return false
     }
 
-    /// Hide cellular panels when the device is live on Ethernet uplink (or without SIM) and
-    /// has no cellular signal/registration at all. Offline preview still renders placeholders.
     public var shouldShowCellularSummary: Bool {
         guard isLive else { return true }
         return hasCellularSignal
     }
 
-    /// WAN address as reported by the firmware (e.g. `198.51.100.20`).
     public var wanAddress: String? {
         guard isLive, let address = snapshot?.wanAddress, !address.isEmpty else { return nil }
         return address
     }
 
-    /// Human uptime. `DeviceInfo.UpTime` is whole seconds on RP0112; the WAN session
-    /// uptime is the fallback.
     public var uptimeText: String? {
         guard isLive, let snapshot else { return nil }
         if let text = snapshot.uptime, !text.isEmpty {
@@ -465,40 +470,41 @@ public struct PageData: Sendable, Equatable {
         guard let text = MetricFormatter.formatDuration(seconds) else { return nil }
         return text.hasSuffix(" 分") && !text.contains(" 小时") ? text + "钟" : text
     }
-    /// Message count reported by the device (bodies may be unreadable).
+
     public var smsCount: Int? { isLive ? snapshot?.smsCount : nil }
     public var uplink: UplinkMode { snapshot?.uplink ?? .unknown }
     public var uplinkAvailable: Bool { isLive && (snapshot?.uplinkAvailable ?? false) }
-
-    /// Live cellular WAN state (WANDevice.1).
     public var cellularConnected: Bool { isLive && (snapshot?.cellularConnected ?? false) }
-
-    /// Live Ethernet WAN state; false while disconnected or when the port has no link.
     public var ethernetConnected: Bool { isLive && (snapshot?.ethernetConnected ?? false) }
 
-    /// Ethernet WAN external address (WANDevice.2), when the device reports one.
     public var ethernetAddress: String? {
         guard isLive, let address = snapshot?.ethernetAddress else { return nil }
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty || trimmed == "0.0.0.0" ? nil : trimmed
     }
 
-    /// Band from the active radio, always displayed uppercase (n78 → N78).
     public var bandText: String {
         guard isLive, let band = radio.band, !band.isEmpty else { return "—" }
         return band.uppercased()
     }
 
     public var uplinkHelp: String {
-        guard isLive else { return "未连接设备，无法确认上行可用性" }
-        let evidence = snapshot?.uplinkEvidence ?? ""
-        return uplinkAvailable
-            ? "设备已确认当前上行可用（\(uplink.title)）\(evidence.isEmpty ? "" : " · \(evidence)")"
-            : "当前无法确认上行可用（\(uplink.title)）\(evidence.isEmpty ? "" : " · \(evidence)")"
+        guard isLive else { return L10n.t("未连接设备，无法确认上行可用性", "Device offline; uplink status unavailable") }
+        let evidence = snapshot?.formattedUplinkEvidence ?? ""
+        if uplinkAvailable {
+            return L10n.t(
+                "设备已确认当前上行可用（\(uplink.title)）\(evidence.isEmpty ? "" : " · \(evidence)")",
+                "Uplink active (\(uplink.title))\(evidence.isEmpty ? "" : " · \(evidence)")"
+            )
+        }
+        return L10n.t(
+            "当前无法确认上行可用（\(uplink.title)）\(evidence.isEmpty ? "" : " · \(evidence)")",
+            "Uplink unconfirmed (\(uplink.title))\(evidence.isEmpty ? "" : " · \(evidence)")"
+        )
     }
 }
 
-// MARK: - Small formatting helpers shared across pages
+// MARK: - Shared Formatting Helpers
 
 public enum FieldFormat {
     public static func dbm(_ raw: String?) -> String? {

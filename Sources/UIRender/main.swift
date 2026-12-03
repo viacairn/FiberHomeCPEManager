@@ -12,6 +12,17 @@ struct UIRender {
     @MainActor
     static func main() {
         let args = CommandLine.arguments
+        if let langArg = args.first(where: { $0.hasPrefix("--lang=") }) {
+            let code = String(langArg.dropFirst("--lang=".count)).lowercased()
+            if code.hasPrefix("en") {
+                L10n.overrideLanguage = .en
+            } else if code.hasPrefix("zh") {
+                L10n.overrideLanguage = .zhHans
+            } else {
+                fputs("UIRender: unsupported --lang value '\(code)' (use zh or en)\n", stderr)
+                exit(1)
+            }
+        }
         if args.contains("--always-scrollbars") {
             var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
             arguments["AppleShowScrollBars"] = "Always"
@@ -26,7 +37,7 @@ struct UIRender {
                                                      designSize: NSSize(width: Theme.compactWidth, height: Theme.compactHeight))
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Theme.compactWidth, height: Theme.compactHeight),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "FiberHome CPE Manager · 模拟数据预览"
+            window.title = L10n.t("FiberHome CPE Manager · 模拟数据预览", "FiberHome CPE Manager · Preview")
             window.contentViewController = controller
             window.center()
             window.makeKeyAndOrderFront(nil)
@@ -43,19 +54,29 @@ struct UIRender {
             auditPopover()
             return
         }
-        let outDir = args.count > 1 ? args[1] : "./render"
+        let outDir = args.dropFirst().first { !$0.hasPrefix("--") } ?? "./render"
         let dark = args.contains("--dark")
-        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        do {
+            try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        } catch {
+            fputs("UIRender: failed to create output directory '\(outDir)': \(error)\n", stderr)
+            exit(1)
+        }
 
         let pages = args.first { $0.hasPrefix("--pages=") }
             .map { Set($0.dropFirst("--pages=".count).split(separator: ",").map(String.init)) }
         let renderer = Renderer(outputDirectory: outDir, dark: dark, pages: pages)
-        renderer.renderAll()
-        print("wrote \(renderer.written.count) images to \(outDir)")
-        for path in renderer.written { print(path) }
-        let report = (outDir as NSString).appendingPathComponent("layout.json")
-        if let data = try? JSONSerialization.data(withJSONObject: renderer.layoutMetrics, options: [.prettyPrinted, .sortedKeys]) {
-            try? data.write(to: URL(fileURLWithPath: report))
+        do {
+            try renderer.renderAll()
+            print("wrote \(renderer.written.count) images to \(outDir)")
+            for path in renderer.written { print(path) }
+            let report = (outDir as NSString).appendingPathComponent("layout.json")
+            let data = try JSONSerialization.data(withJSONObject: renderer.layoutMetrics,
+                                                  options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: URL(fileURLWithPath: report), options: .atomic)
+        } catch {
+            fputs("UIRender: render/write failed: \(error)\n", stderr)
+            exit(1)
         }
         if !renderer.horizontalOverflow.isEmpty {
             for issue in renderer.horizontalOverflow { print("LAYOUT FAIL: \(issue)") }
@@ -69,6 +90,7 @@ struct UIRender {
                                                  designSize: NSSize(width: Theme.compactWidth, height: Theme.compactHeight))
         let host = controller.view
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
         window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
         window.contentViewController = controller
         host.layoutSubtreeIfNeeded()
@@ -104,7 +126,9 @@ struct UIRender {
                 let thread = fixtures.longNumberThread()
                 model.threads = [thread]; model.selectedThreadID = thread.id
             }
-            if name == "sms-error" { model.notices.show("短信读取失败：请求超时", tone: .error) }
+            if name == "sms-error" {
+                model.notices.show(L10n.t("短信读取失败：请求超时", "Failed to read SMS: request timed out"), tone: .error)
+            }
             scenes.append((name, model))
         }
         for tab in [1, 2, 3] {
@@ -115,6 +139,7 @@ struct UIRender {
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 900)
         let anchor = NSWindow(contentRect: NSRect(x: visible.midX, y: visible.maxY - 30, width: 40, height: 24),
                               styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { anchor.orderOut(nil) }
         let positioning = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 24))
         anchor.contentView = positioning; anchor.orderFrontRegardless()
         var failures: [String] = []
@@ -126,7 +151,12 @@ struct UIRender {
         let imageDirectory = CommandLine.arguments.first { $0.hasPrefix("--audit-images=") }
             .map { String($0.dropFirst("--audit-images=".count)) }
         if let imageDirectory {
-            try? FileManager.default.createDirectory(atPath: imageDirectory, withIntermediateDirectories: true)
+            do {
+                try FileManager.default.createDirectory(atPath: imageDirectory, withIntermediateDirectories: true)
+            } catch {
+                fputs("UIRender: failed to create audit image directory: \(error)\n", stderr)
+                exit(1)
+            }
         }
         print("preferred scroller style", NSScroller.preferredScrollerStyle.rawValue)
         for (name, model) in scenes {
@@ -227,7 +257,11 @@ struct UIRender {
                             } else { failures.append("\(name) cannot sample title background") }
                         }
                         if let imageDirectory, let data = rep.representation(using: .png, properties: [:]) {
-                            try? data.write(to: URL(fileURLWithPath: imageDirectory).appendingPathComponent("\(name).png"))
+                            do {
+                                try data.write(to: URL(fileURLWithPath: imageDirectory).appendingPathComponent("\(name).png"), options: .atomic)
+                            } catch {
+                                failures.append("\(name) failed to write audit image: \(error)")
+                            }
                         }
                     }
                 }
@@ -235,11 +269,14 @@ struct UIRender {
             }
             popover.close()
         }
-        anchor.orderOut(nil)
         if let path = CommandLine.arguments.first(where: { $0.hasPrefix("--audit-output=") }) {
             let url = URL(fileURLWithPath: String(path.dropFirst("--audit-output=".count)))
-            if let data = try? JSONSerialization.data(withJSONObject: records, options: [.prettyPrinted, .sortedKeys]) {
-                try? data.write(to: url)
+            do {
+                let data = try JSONSerialization.data(withJSONObject: records, options: [.prettyPrinted, .sortedKeys])
+                try data.write(to: url, options: .atomic)
+            } catch {
+                fputs("UIRender: failed to write audit output: \(error)\n", stderr)
+                exit(1)
             }
         }
         failures.forEach { print("LAYOUT FAIL: \($0)") }
@@ -284,14 +321,28 @@ struct UIRender {
         print("scrolled header: \(changed) changed pixels in protected title region")
         if changed > 8 { failures.append("scroll content leaked into title: \(changed) pixels") }
         if let imageDirectory, let data = after.representation(using: .png, properties: [:]) {
-            try? data.write(to: URL(fileURLWithPath: imageDirectory).appendingPathComponent("controls-scrolled.png"))
+            do {
+                try data.write(to: URL(fileURLWithPath: imageDirectory).appendingPathComponent("controls-scrolled.png"), options: .atomic)
+            } catch {
+                failures.append("failed to write scrolled header snapshot: \(error)")
+            }
         }
         scroll.contentView.scroll(to: original)
         scroll.reflectScrolledClipView(scroll.contentView)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     }
+}
 
+enum RenderError: Error, LocalizedError {
+    case bitmapCreationFailed(String)
+    case pngEncodingFailed(String)
 
+    var errorDescription: String? {
+        switch self {
+        case .bitmapCreationFailed(let page): "Failed to allocate bitmap for page '\(page)'"
+        case .pngEncodingFailed(let page): "Failed to encode PNG for page '\(page)'"
+        }
+    }
 }
 
 @MainActor
@@ -309,170 +360,185 @@ final class Renderer {
         self.pages = pages
     }
 
-    func renderAll() {
+    func renderAll() throws {
         let fixtures = Fixtures()
-        render("01-overview-light", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("01-overview-light", width: Theme.compactWidth, height: Theme.compactHeight) {
             ShellView(model: fixtures.connected(tab: 0))
         }
-        render("02-devices", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("02-devices", width: Theme.compactWidth, height: Theme.compactHeight) {
             ShellView(model: fixtures.connected(tab: 1))
         }
-        render("03-devices-filtered", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("03-devices-filtered", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 1)
             model.searchQuery = "i"
             model.accessFilter = .wifi5G
             return ShellView(model: model)
         }
-        render("04-controls", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("04-controls", width: Theme.compactWidth, height: Theme.compactHeight) {
             ShellView(model: fixtures.connected(tab: 2))
         }
-        render("05-sms-inbox", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("05-sms-inbox", width: Theme.compactWidth, height: Theme.compactHeight) {
             ShellView(model: fixtures.connected(tab: 3))
         }
-        render("06-sms-compose", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("06-sms-compose", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 3)
             model.selectedThreadID = "10010"
             model.smsRoute = .thread
             return ShellView(model: model)
         }
-        render("07-sms-new-chat", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("07-sms-new-chat", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 3)
             model.selectedThreadID = nil
             model.smsRoute = .thread
             return ShellView(model: model)
         }
-        render("08-connect", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("08-connect", width: Theme.compactWidth, height: Theme.compactHeight) {
             ShellView(model: fixtures.firstRun())
         }
-        render("09-cellular", width: Theme.compactWidth, height: Theme.compactHeight) {
-            let model = fixtures.connected(tab: 0)
-            model.route = .cellular
+        try render("08b-connect-error", width: Theme.compactWidth, height: Theme.compactHeight) {
+            let model = fixtures.firstRun()
+            model.connectError = L10n.t("管理员密码错误，请核对后重试（剩余 4 次机会）。",
+                                        "Incorrect admin password. Please try again (4 attempts remaining).")
             return ShellView(model: model)
         }
-        render("11-cellular-cells", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("09-cellular", width: Theme.compactWidth, height: Theme.compactHeight) {
+            let model = fixtures.connected(tab: 0)
+            model.route = .cellular
+            model.radioLocks = RadioLockState(cells: [LockedCell(index: 1, act: 2, arfcn: 634464, pci: 101)],
+                                              lteBands: [1, 3], nrBands: [78])
+            return ShellView(model: model)
+        }
+        try render("11-cellular-cells", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 0)
             model.route = .cellular
             model.cellularTab = 1
             return ShellView(model: model)
         }
-        render("10-offline", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("10-offline", width: Theme.compactWidth, height: Theme.compactHeight) {
             ShellView(model: fixtures.offline())
         }
-        render("12-controls-error", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("12-controls-error", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 2)
-            model.notices.show("操作失败：设备返回 400（set_single_by_xmlnode 被拒绝）", tone: .error)
+            model.notices.show(L10n.t("操作失败：设备返回 400（set_single_by_xmlnode 被拒绝）",
+                                      "Operation failed: device returned 400 (request rejected)"), tone: .error)
             return ShellView(model: model)
         }
-        render("13-sms-error", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("13-sms-error", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 3)
-            model.notices.show("短信读取失败：请求超时", tone: .error)
+            model.notices.show(L10n.t("短信读取失败：请求超时", "Failed to read SMS: request timed out"), tone: .error)
             return ShellView(model: model)
         }
-        render("14-overview-ethernet-nocard", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("14-overview-ethernet-nocard", width: Theme.compactWidth, height: Theme.compactHeight) {
             ShellView(model: fixtures.ethernetNoSim())
         }
-        render("15-about", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("15-about", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 0)
             model.route = .about
             return ShellView(model: model)
         }
+        try render("15b-about-prelogin", width: Theme.compactWidth, height: Theme.compactHeight) {
+            let model = fixtures.firstRun()
+            model.route = .about
+            return ShellView(model: model)
+        }
         for (number, tab) in [(16, 1), (17, 3)] {
-            render("\(number)-offline-\(tab == 1 ? "devices" : "sms")", width: Theme.compactWidth, height: Theme.compactHeight) {
+            try render("\(number)-offline-\(tab == 1 ? "devices" : "sms")", width: Theme.compactWidth, height: Theme.compactHeight) {
                 let model = fixtures.connected(tab: tab)
                 model.data.connected = false
                 return ShellView(model: model)
             }
         }
-        render("18-offline-cellular", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("18-offline-cellular", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 0)
             model.route = .cellular
             model.data.connected = false
             return ShellView(model: model)
         }
-        render("19-lock-controls", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("19-lock-controls", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 0)
             model.route = .cellular; model.cellularTab = 1
-            model.radioLocks = RadioLockState(cells: [LockedCell(index: 1, act: 2, arfcn: 634464, pci: 101)], lteBands: [1, 3], nrBands: [78])
+            model.radioLocks = RadioLockState(cells: [LockedCell(index: 1, act: 2, arfcn: 634464, pci: 101)],
+                                              lteBands: [1, 3], nrBands: [78])
             return ShellView(model: model)
         }
-        render("20-offline-controls", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("20-offline-controls", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 2)
             model.data.connected = false
             return ShellView(model: model)
         }
-        render("21-controls-network", width: Theme.compactWidth, height: Theme.compactHeight,
-               scrollToBottom: true) {
+        try render("21-controls-network", width: Theme.compactWidth, height: Theme.compactHeight,
+                   scrollToBottom: true) {
             ShellView(model: fixtures.connected(tab: 2))
         }
         for (name, route) in [("22-ddns", ShellView.Route.ddns), ("23-port-mapping", .portMapping),
                               ("24-offline-ddns", .ddns), ("25-offline-port-mapping", .portMapping)] {
-            render(name, width: Theme.compactWidth, height: Theme.compactHeight) {
+            try render(name, width: Theme.compactWidth, height: Theme.compactHeight) {
                 let model = fixtures.connected(tab: 2)
                 model.route = route
                 if name.contains("offline") { model.data.connected = false }
                 return ShellView(model: model)
             }
         }
-        render("26-devices-long-name", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("26-devices-long-name", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 1)
             model.devices[0].name = String(repeating: "LongDeviceName", count: 5)
             return ShellView(model: model)
         }
         for (name, settleTime) in [("27-sms-long-thread", 0.4), ("28-sms-first-entry", 0.02),
                                    ("29-sms-thread-status", 0.4)] {
-            render(name, width: Theme.compactWidth, height: Theme.compactHeight, settleTime: settleTime) {
+            try render(name, width: Theme.compactWidth, height: Theme.compactHeight, settleTime: settleTime) {
                 let model = fixtures.connected(tab: 3)
                 model.threads = fixtures.longThreads()
                 model.selectedThreadID = "10010"; model.smsRoute = .thread
                 if name == "29-sms-thread-status" {
-                    model.notices.show("短信读取失败：连接暂时中断，请重新连接设备后重试。", tone: .error)
+                    model.notices.show(L10n.t("短信读取失败：连接暂时中断，请重新连接设备后重试。",
+                                              "Failed to read SMS: connection interrupted. Reconnect and retry."), tone: .error)
                 }
                 return ShellView(model: model)
             }
         }
-        render("30-sms-long-number", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("30-sms-long-number", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 3)
             let thread = fixtures.longNumberThread()
             model.threads = [thread]; model.selectedThreadID = thread.id; model.smsRoute = .thread
             return ShellView(model: model)
         }
-        render("31-notice-bubbles", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("31-notice-bubbles", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 0)
-            model.notices.show("短信已发送", tone: .success)
-            model.notices.show("连接已断开，请重新连接设备", tone: .error)
+            model.notices.show(L10n.t("短信已发送", "SMS sent"), tone: .success)
+            model.notices.show(L10n.t("连接已断开，请重新连接设备", "Disconnected. Please reconnect to the CPE."), tone: .error)
             return ShellView(model: model)
         }
-        render("32-band-chips", width: Theme.compactWidth, height: Theme.compactHeight,
-               scrollToBottom: true) {
+        try render("32-band-chips", width: Theme.compactWidth, height: Theme.compactHeight,
+                   scrollToBottom: true) {
             let model = fixtures.connected(tab: 0)
             model.route = .cellular
-            model.radioLocks = RadioLockState(lteBands: [1, 3, 8], nrBands: [41, 78])
+            model.radioLocks = RadioLockState(bandLockEnabled: true, lteBands: [1, 3, 8], nrBands: [41, 78])
             return ShellView(model: model)
         }
-        render("33-rebooting", width: Theme.compactWidth, height: Theme.compactHeight) {
+        try render("33-rebooting", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 2)
             model.data.connected = false
             model.settings = nil
             model.rebooting = true
             return ShellView(model: model)
         }
-        render("34-device-reservation", width: Theme.compactWidth, height: Theme.compactHeight) {
+        let reservation = try DHCPReservation(mac: "02:00:00:00:00:10", ip: "192.168.8.101", index: 1)
+        try render("34-device-reservation", width: Theme.compactWidth, height: Theme.compactHeight) {
             let model = fixtures.connected(tab: 1)
             model.devices[0].mac = "02:00:00:00:00:10"
-            model.reservations = [try! DHCPReservation(mac: "02:00:00:00:00:10", ip: "192.168.8.101", index: 1)]
+            model.reservations = [reservation]
             return ShellView(model: model)
         }
     }
 
     func render(_ name: String, width: CGFloat, height: CGFloat, scrollToBottom: Bool = false,
                 settleTime: TimeInterval = 0.4,
-                @ViewBuilder body: () -> some View) {
+                @ViewBuilder body: () -> some View) throws {
         guard pages?.contains(name) != false else { return }
         let root = body()
             .frame(width: width, height: height)
             .background(dark ? Color.black : Color.white)
-        // Match the application's safe-area and scroll configuration. A plain hosting
-        // view can misplace a nested page's safe-area bars in a borderless window.
         let controller = PopoverHostingController(rootView: ForcedAppearance(content: root, dark: dark),
                                                  designSize: NSSize(width: width, height: height))
         let hosting = controller.view
@@ -480,11 +546,11 @@ final class Renderer {
         let window = NSWindow(contentRect: hosting.frame,
                               styleMask: [.borderless],
                               backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
         window.contentViewController = controller
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.orderFrontRegardless()
         hosting.layoutSubtreeIfNeeded()
-        // Let SwiftUI settle its layout and any material/gradient passes.
         RunLoop.main.run(until: Date().addingTimeInterval(settleTime))
         hosting.layoutSubtreeIfNeeded()
         if settleTime > 0.1 { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
@@ -518,25 +584,24 @@ final class Renderer {
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         }
 
-        // `cacheDisplay` runs in the view's own coordinate space, which keeps text
-        // upright; `layer.render(in:)` would double-apply the non-flipped NSView origin.
         hosting.layoutSubtreeIfNeeded()
         let bounds = hosting.bounds
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: bounds) else { return }
-        hosting.cacheDisplay(in: bounds, to: rep)
-        let path = (outputDirectory as NSString).appendingPathComponent("\(name).png")
-        if let data = rep.representation(using: .png, properties: [:]) {
-            try? data.write(to: URL(fileURLWithPath: path))
-            written.append(path)
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: bounds) else {
+            throw RenderError.bitmapCreationFailed(name)
         }
-        window.orderOut(nil)
+        hosting.cacheDisplay(in: bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            throw RenderError.pngEncodingFailed(name)
+        }
+        let path = (outputDirectory as NSString).appendingPathComponent("\(name).png")
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        written.append(path)
     }
 
     private func scrollViews(in view: NSView) -> [NSScrollView] {
         let own = (view as? NSScrollView).map { [$0] } ?? []
         return own + view.subviews.flatMap { scrollViews(in: $0) }
     }
-
 }
 
 private struct ForcedAppearance<Content: View>: View {
@@ -549,7 +614,7 @@ private struct ForcedAppearance<Content: View>: View {
     }
 }
 
-// MARK: - Fixtures
+// MARK: - Synthetic Fixtures
 
 @MainActor
 struct Fixtures {
@@ -568,7 +633,7 @@ struct Fixtures {
         s.ethernetConnected = false
         s.ethernetAddress = nil
         s.wanAddress = "198.51.100.21"
-        s.uplinkEvidence = "蜂窝已连接 · 以太网未接入"
+        s.uplinkEvidence = L10n.t("蜂窝已连接 · 以太网未接入", "Cellular Connected · Ethernet Unplugged")
         s.temperature = "31.7"
         s.plmn = "46001"
         s.uplink = .cellular
@@ -600,15 +665,15 @@ struct Fixtures {
 
     func devices() -> [ConnectedDevice] {
         [
-            .init(id: "1", name: "MacBook Pro", ip: "192.168.8.101", access: .wired, deviceType: "laptop"),
-            .init(id: "2", name: "iPhone", ip: "192.168.8.102", access: .wifi5G, deviceType: "phone"),
-            .init(id: "3", name: "Demo-Device-b42402", ip: "192.168.8.103", access: .wifi24G, hostname: "Demo-Device-2841e0"),
-            .init(id: "4", name: "客厅电视", ip: "192.168.8.104", access: .wired, deviceType: "tv"),
-            .init(id: "5", name: "Demo-Device-ecbea2", ip: "192.168.8.105", access: .wifi24G, deviceType: "game"),
-            .init(id: "6", name: "MacBook Air", ip: "192.168.8.109", access: .wifi5G, deviceType: "laptop"),
-            .init(id: "7", name: "客厅平板", ip: "192.168.8.110", access: .wifi5G, deviceType: "tablet"),
-            .init(id: "8", name: "Demo-Device-43d125", ip: "192.168.8.111", access: .wired, deviceType: "desktop"),
-            .init(id: "9", name: "Demo-Device-b98d85", ip: "192.168.8.112", access: .wifi24G)
+            .init(id: "1", name: "MacBook Pro", ip: "192.168.8.101", access: .wired, deviceType: "laptop", onlineSeconds: 18420),
+            .init(id: "2", name: "iPhone", ip: "192.168.8.102", access: .wifi5G, deviceType: "phone", onlineSeconds: 9240),
+            .init(id: "3", name: "Demo-Device-b42402", ip: "192.168.8.103", access: .wifi24G, hostname: "Demo-Device-2841e0", onlineSeconds: 3600),
+            .init(id: "4", name: L10n.t("客厅电视", "Living Room TV"), ip: "192.168.8.104", access: .wired, deviceType: "tv", onlineSeconds: 43200),
+            .init(id: "5", name: "Demo-Device-ecbea2", ip: "192.168.8.105", access: .wifi24G, deviceType: "game", onlineSeconds: 1800),
+            .init(id: "6", name: "MacBook Air", ip: "192.168.8.109", access: .wifi5G, deviceType: "laptop", onlineSeconds: 7200),
+            .init(id: "7", name: L10n.t("客厅平板", "iPad Air"), ip: "192.168.8.110", access: .wifi5G, deviceType: "tablet", onlineSeconds: 5400),
+            .init(id: "8", name: "Demo-Device-43d125", ip: "192.168.8.111", access: .wired, deviceType: "desktop", onlineSeconds: 86400),
+            .init(id: "9", name: "Demo-Device-b98d85", ip: "192.168.8.112", access: .wifi24G, onlineSeconds: 900)
         ]
     }
 
@@ -616,7 +681,7 @@ struct Fixtures {
         [
             .init(tech: .nr, band: "N78", pci: "101", channel: "634464", rsrp: "-83", sinr: "7", state: .serving),
             .init(tech: .nr, band: "N78", pci: "102", channel: "634464", rsrp: "-89", sinr: "1", state: .neighbor),
-        .init(tech: .nr, band: "N78", pci: "103", channel: "634464", rsrp: "-101", sinr: "-8", state: .neighbor)
+            .init(tech: .nr, band: "N78", pci: "103", channel: "634464", rsrp: "-101", sinr: "-8", state: .neighbor)
         ]
     }
 
@@ -628,7 +693,7 @@ struct Fixtures {
             .init(id: 1, ssid: "FHCPEM-DEMO-2G", enabled: true, band: "2.4G", security: "WPA2-PSK"),
             .init(id: 2, ssid: "FHCPEM-DEMO-WIFI", enabled: false, band: "2.4G", security: "WPA2-PSK"),
             .init(id: 5, ssid: "FHCPEM-DEMO-5G", enabled: true, band: "5G", security: "WPA3-SAE"),
-            .init(id: 6, ssid: "FHCPEM-DEMO-5G", enabled: false, band: "5G", security: "WPA2-PSK")
+            .init(id: 6, ssid: "FHCPEM-DEMO-5G-B", enabled: false, band: "5G", security: "WPA2-PSK")
         ]
         s.rebootEnabled = true
         s.rebootTime = "04:30"
@@ -642,12 +707,22 @@ struct Fixtures {
     func threads() -> [SMSThread] {
         [
             SMSThread(phone: "10010", messages: [
-                .init(id: "1", sender: "10010", body: "合成测试通知 32fc：演示套餐剩余 42 GB，仅用于界面与测试。", date: "2026/10/09 10:12:00", isRead: true),
-                .init(id: "send-1", sender: "10010", body: "流量查询", date: "2026/10/09 13:58:10", isRead: true, isSent: true, childnode: "1"),
-                .init(id: "2", sender: "10010", body: "合成测试通知 2a90：演示套餐剩余 42 GB，仅用于界面与测试。", date: "2026/10/09 13:58:55", isRead: false)
+                .init(id: "1", sender: "10010",
+                      body: L10n.t("合成测试通知 32fc：演示套餐剩余 42 GB，仅用于界面与测试。",
+                                   "Synthetic notice 32fc: 42 GB remaining on demo plan (UI fixture only)."),
+                      date: "2026/10/09 10:12:00", isRead: true),
+                .init(id: "send-1", sender: "10010",
+                      body: L10n.t("流量查询", "Check balance"),
+                      date: "2026/10/09 13:58:10", isRead: true, isSent: true, childnode: "1"),
+                .init(id: "2", sender: "10010",
+                      body: L10n.t("合成测试通知 2a90：演示套餐剩余 42 GB，仅用于界面与测试。",
+                                   "Synthetic notice 2a90: 42 GB remaining on demo plan (UI fixture only)."),
+                      date: "2026/10/09 13:58:55", isRead: false)
             ]),
-            SMSThread(phone: "服务通知", messages: [
-                .init(id: "3", sender: "服务通知", body: "您的设备已完成固件升级。", date: "2026/10/08 09:00:00", isRead: true)
+            SMSThread(phone: L10n.t("服务通知", "Carrier Notice"), messages: [
+                .init(id: "3", sender: L10n.t("服务通知", "Carrier Notice"),
+                      body: L10n.t("您的设备已完成固件升级。", "Your device firmware update has completed."),
+                      date: "2026/10/08 09:00:00", isRead: true)
             ])
         ]
     }
@@ -656,8 +731,10 @@ struct Fixtures {
         [SMSThread(phone: "10010", messages: (1...60).map { index in
             SMSMessage(id: "long-\(index)", sender: "10010",
                        body: index == 60
-                           ? String(repeating: "【流量提醒】本条消息用于检查首次进入会话时完整正文与日期的排布。", count: 8)
-                           : "历史短信 \(index)：当前已使用流量 126.8 GB，剩余 73.2 GB。",
+                           ? String(repeating: L10n.t("【流量提醒】本条消息用于检查首次进入会话时完整正文与日期的排布。",
+                                                      "[Usage Alert] Synthetic long message verifying initial scroll alignment. "), count: 6)
+                           : L10n.t("历史短信 \(index)：当前已使用流量 126.8 GB，剩余 73.2 GB。",
+                                    "History SMS \(index): 126.8 GB used, 73.2 GB remaining."),
                        date: "2026/10/18 23:58:55", isRead: true, isSent: index % 3 == 0)
         })]
     }
@@ -669,7 +746,7 @@ struct Fixtures {
         model.settings = settings()
         let wan = WANConnectionRef(device: 1, link: .ipoe, name: "1_INTERNET_R_VID_", enabled: true)
         model.mobileNetwork = MobileNetworkState(airplaneMode: false, cellularDataEnabled: true,
-                                                antennaEnabled: true, antennaType: .n78n77, cellularWAN: wan)
+                                                 antennaEnabled: true, antennaType: .n78n77, cellularWAN: wan)
         model.wanConnections = [wan]
         model.ddnsLoaded = true; model.portMappingsLoaded = true
         model.ddnsEntries = [DDNSEntry(wan: wan, index: 1, provider: "dyndns", hostname: "example.invalid",
@@ -721,14 +798,13 @@ struct Fixtures {
     func longNumberThread() -> SMSThread {
         let phone = "+" + String(repeating: "1234567890", count: 4)
         return SMSThread(phone: phone, messages: [
-            SMSMessage(id: "synthetic-long-number", sender: phone, body: "用于检查超长号码的合成短信。",
+            SMSMessage(id: "synthetic-long-number", sender: phone,
+                       body: L10n.t("用于检查超长号码的合成短信。", "Synthetic SMS for long phone number overflow check."),
                        date: "2026/01/01 12:00:00", isRead: true, isSent: false)
         ])
     }
 }
 
-/// Only the explicit long-number fixture may contain a narrow horizontal scroller.
-/// Its viewport must remain centered and within the title's 220 pt maximum.
 @MainActor private func isPhoneOverflow(_ scroll: NSScrollView, page: String) -> Bool {
     guard page.contains("sms-long-number"), let document = scroll.documentView else { return false }
     return scroll.contentSize.width <= 220.5 && scroll.contentSize.height <= 20
