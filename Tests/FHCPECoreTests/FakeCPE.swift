@@ -193,7 +193,12 @@ final class FakeCPE: @unchecked Sendable {
         if request.path.hasPrefix("/fh_api/tmp/FHAPIS") || request.path.hasPrefix("/fh_api/tmp/FHNCAPIS") {
             // Mirror the firmware: public endpoints answer before login, protected ones do not.
             let isPublicPath = request.path.hasPrefix("/fh_api/tmp/FHNCAPIS")
-            if !isPublicPath && sessionExpired { return http(418, Data("0\n".utf8)) }
+            if !isPublicPath && sessionExpired {
+                if let object = decodeEnvelope(body), let method = object["ajaxmethod"].text {
+                    requests.append(method)
+                }
+                return http(418, Data("0\n".utf8))
+            }
             guard isPublicPath || loginAccepted else {
                 trace("PROTECTED_PREAUTH \(request.path)")
                 return http(403, Data())
@@ -314,6 +319,10 @@ final class FakeCPE: @unchecked Sendable {
         case "BAND_NBR": return "N78,N78,N78"
         case "RSRP_NBR": return "-83,-89,-97"
         case "SINR_NBR": return "7,1,-8"
+        case "airplan_on": return "0"
+        case "AntennaOutterSwitch": return "0"
+        case "AntennaOutterSwitch_Type": return "0"
+        case "Enable": return path.contains("WANIPConnection") ? "1" : ""
         default: return ""
         }
     }
@@ -350,6 +359,27 @@ final class FakeCPE: @unchecked Sendable {
                 JSONValue.object(Dictionary(uniqueKeysWithValues: nodes.map { ($0, .string("")) }))
             }
             return .object(["data": .array(rows)])
+        }
+        if url == "WANDevice." {
+            return .object(["data": .array([
+                .object([
+                    "child_node_idx": .string("1"),
+                    "wanenable": .string("1"),
+                    "wanconnection": .array([
+                        .object([
+                            "child_node_idx": .string("1"),
+                            "ipoe": .array([
+                                .object([
+                                    "child_node_idx": .string("1"),
+                                    "Name": .string("1_INTERNET_R_VID_"),
+                                    "Enable": .string("1")
+                                ])
+                            ]),
+                            "pppoe": .array([])
+                        ])
+                    ])
+                ])
+            ])])
         }
         return .object(["data": .array([])])
     }

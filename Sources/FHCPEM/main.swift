@@ -57,8 +57,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var keyMonitor: Any?
     private var trackingMenus = Set<ObjectIdentifier>()
     private var menuObservers: [NSObjectProtocol] = []
+    private var languageObserver: NSObjectProtocol?
     /// When the popover was last shown, used to ignore the click that opened it.
     private var popoverOpenedAt = Date.distantPast
+
+    private static var statusItemTooltip: String {
+        L10n.t("FiberHomeCPEManager · 点击打开面板，右键显示菜单",
+               "FiberHomeCPEManager · Click to open panel, right-click for menu")
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -75,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // 概览 instead of the login form.
         store.restoreSavedSessionIfRequested()
         observeMenuTracking()
+        observeLanguageChanges()
         // A left-click elsewhere dismisses the popover, like a native menu extra.
         eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated { self?.closePopoverIfNeeded(at: NSEvent.mouseLocation) }
@@ -90,8 +97,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let eventMonitor { NSEvent.removeMonitor(eventMonitor); self.eventMonitor = nil }
+        if let localEventMonitor { NSEvent.removeMonitor(localEventMonitor); self.localEventMonitor = nil }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
         menuObservers.forEach(NotificationCenter.default.removeObserver)
+        menuObservers.removeAll()
+        if let languageObserver {
+            NotificationCenter.default.removeObserver(languageObserver)
+            self.languageObserver = nil
+        }
         store?.shutdown()
+    }
+
+    private func observeLanguageChanges() {
+        languageObserver = NotificationCenter.default.addObserver(
+            forName: .appLanguageDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleLanguageDidChange()
+            }
+        }
+    }
+
+    private func handleLanguageDidChange() {
+        installMainMenu()
+        lastStatusImageKey = nil
+        statusItem?.button?.toolTip = Self.statusItemTooltip
+        refreshStatusItem()
     }
 
     private func observeMenuTracking() {
@@ -121,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         button.action = #selector(statusItemClicked(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         button.imagePosition = .imageOnly
-        button.toolTip = "FiberHomeCPEManager · 点击打开面板，右键显示菜单"
+        button.toolTip = Self.statusItemTooltip
         statusItem = item
         refreshStatusItem()
     }
@@ -169,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                               text: key.text, connected: key.connected)
             lastStatusImageKey = key
         }
+        button.toolTip = Self.statusItemTooltip
         button.setAccessibilityLabel(store.menuAccessibilityLabel)
         statusItem?.length = MenuBarGeometry.statusItemWidth(for: store.menuBarStyle)
     }
@@ -223,13 +258,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let appMenu = NSMenu(title: "FiberHomeCPEManager")
         appMenuItem.submenu = appMenu
 
-        let quit = NSMenuItem(title: "退出应用",
+        let quit = NSMenuItem(title: L10n.t("退出应用", "Quit"),
                               action: #selector(NSApplication.terminate(_:)),
                               keyEquivalent: "q")
         quit.target = NSApp
         appMenu.addItem(quit)
 
-        let close = NSMenuItem(title: "关闭面板",
+        let close = NSMenuItem(title: L10n.t("关闭面板", "Close Panel"),
                                action: #selector(closePanelFromMenu),
                                keyEquivalent: "w")
         close.target = self
@@ -241,21 +276,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         // Cmd-Q (quit). Keeping the menu also makes paste work for addresses and SMS drafts.
         let editItem = NSMenuItem()
         mainMenu.addItem(editItem)
-        let editMenu = NSMenu(title: "编辑")
+        let editMenu = NSMenu(title: L10n.t("编辑", "Edit"))
         editItem.submenu = editMenu
-        editMenu.addItem(NSMenuItem(title: "撤销", action: Selector(("undo:")), keyEquivalent: "z"))
-        editMenu.addItem(NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "Z"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("撤销", "Undo"), action: Selector(("undo:")), keyEquivalent: "z"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("重做", "Redo"), action: Selector(("redo:")), keyEquivalent: "Z"))
         editMenu.addItem(.separator())
-        editMenu.addItem(NSMenuItem(title: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        editMenu.addItem(NSMenuItem(title: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("剪切", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("拷贝", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("粘贴", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
 
         NSApp.mainMenu = mainMenu
     }
 
     @objc private func closePanelFromMenu() {
         popover?.performClose(nil)
+    }
+
+    private func hasAttachedSheetOrChildWindow(for event: NSEvent) -> Bool {
+        guard let rootWindow = popover?.contentViewController?.view.window else { return false }
+        if rootWindow.attachedSheet != nil || !rootWindow.sheets.isEmpty { return true }
+        if let window = event.window, window !== rootWindow, belongsToPopover(window) {
+            return true
+        }
+        return false
     }
 
     /// Keyboard handling that must work even when no control has focus.
@@ -274,10 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
             // Esc walks back through the navigation stack before it dismisses the panel.
             if isEscape {
-                if self.popover?.contentViewController?.view.window?.attachedSheet != nil { return event }
-                if let window = event.window,
-                   window !== self.popover?.contentViewController?.view.window,
-                   self.belongsToPopover(window) { return event }
+                if self.hasAttachedSheetOrChildWindow(for: event) { return event }
                 if self.popover?.isShown == true {
                     if self.goBackIfPossible() { return nil }
                     self.popover?.performClose(nil)
@@ -286,24 +327,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 return event
             }
             if isCommand, event.charactersIgnoringModifiers?.lowercased() == "w" {
-                if self.popover?.isShown == true {
-                    self.popover?.performClose(nil)
-                    return nil
-                }
-                return event
+                guard self.popover?.isShown == true else { return event }
+                self.popover?.performClose(nil)
+                return nil
             }
             if isCommand, event.charactersIgnoringModifiers?.lowercased() == "q" {
                 NSApp.terminate(nil)
                 return nil
             }
             if isCommand, let characters = event.charactersIgnoringModifiers {
+                guard self.popover?.isShown == true,
+                      !self.hasAttachedSheetOrChildWindow(for: event) else { return event }
                 // ⌘1…⌘4 switch the bottom tabs; ⌘R refreshes the current page.
                 if let digit = Int(characters), (1...4).contains(digit) {
                     self.selectTab(digit - 1)
                     return nil
                 }
                 if characters.lowercased() == "r" {
-                    Task { await self.store?.refreshOnce(includeSettings: true) }
+                    Task { [weak self] in await self?.store?.refreshOnce(includeSettings: true) }
                     return nil
                 }
             }
@@ -399,36 +440,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let menu = NSMenu()
 
         let data = store.model.data
-        let header = NSMenuItem(title: data.connected ? "\(data.network) · \(data.statusText)" : "未连接",
+        let header = NSMenuItem(title: data.connected ? "\(data.network) · \(data.statusText)" : L10n.t("未连接", "Disconnected"),
                                 action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
         menu.addItem(.separator())
-        let relogin = NSMenuItem(title: "重新登录", action: #selector(relogin), keyEquivalent: "")
+        let relogin = NSMenuItem(title: L10n.t("重新登录", "Sign In Again"), action: #selector(relogin), keyEquivalent: "")
         relogin.target = self
         relogin.isEnabled = !store.model.busy
         menu.addItem(relogin)
 
         // A single manual opt-in: the icon shows signal strength by default.
-        let rate = NSMenuItem(title: "显示网速",
+        let rate = NSMenuItem(title: L10n.t("显示网速", "Show Speed"),
                               action: #selector(toggleRate(_:)), keyEquivalent: "")
         rate.target = self
         rate.state = store.menuBarStyle.showsRate ? .on : .off
         menu.addItem(rate)
 
+        let languageItem = NSMenuItem(title: "Language / 语言", action: nil, keyEquivalent: "")
+        let languageMenu = NSMenu(title: "Language / 语言")
+        let languageChoices: [(AppLanguage, String)] = [
+            (.system, "System / 跟随系统"),
+            (.zhHans, "简体中文"),
+            (.en, "English")
+        ]
+        for (lang, title) in languageChoices {
+            let item = NSMenuItem(title: title, action: #selector(selectLanguage(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = lang.rawValue
+            item.state = store.language == lang ? .on : .off
+            languageMenu.addItem(item)
+        }
+        languageItem.submenu = languageMenu
+        menu.addItem(languageItem)
+
         menu.addItem(.separator())
         // Ticking "save to Keychain" needs a matching way out: the item's ACL only lets
         // this app delete it, so without this there is no way to forget it again.
-        let forget = NSMenuItem(title: "清除已保存的密码",
+        let forget = NSMenuItem(title: L10n.t("清除已保存的密码", "Forget Saved Password"),
                                 action: #selector(forgetCredential), keyEquivalent: "")
         forget.target = self
         menu.addItem(forget)
 
-        let about = NSMenuItem(title: "关于 FiberHome CPE Manager", action: #selector(showAbout), keyEquivalent: "")
+        let about = NSMenuItem(title: L10n.t("关于 FiberHome CPE Manager", "About FiberHome CPE Manager"),
+                               action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出应用", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L10n.t("退出应用", "Quit"), action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
 
@@ -436,6 +495,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem?.menu = menu
         sender.performClick(nil)
         statusItem?.menu = nil
+    }
+
+    @objc private func selectLanguage(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let language = AppLanguage(rawValue: raw) else { return }
+        store?.setLanguage(language)
     }
 
     @objc private func toggleRate(_ sender: NSMenuItem) {
@@ -517,22 +582,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private let widgetStore: SharedSnapshotStore?
     private let preferences: Preferences
+    private let autoStartRefresh: Bool
+    private let reconnectInitialDelay: Duration
+    private let reconnectRetryDelay: Duration
+    private var languageObserver: NSObjectProtocol?
 
+    private var lastWidgetReloadAt = Date.distantPast
+    private var lastWidgetState: WidgetSnapshot.State?
+    private var lastWidgetLanguage: AppLanguage?
+    private static let widgetReloadInterval: TimeInterval = 45
+    private(set) var widgetTimelineReloadCount = 0
+
+    var language: AppLanguage
     var stale = false
     var keychainLoadFailed = false
 
     // MARK: Lifecycle
 
-    init(preferences: Preferences = Preferences(), widgetStore: SharedSnapshotStore? = SharedSnapshotStore()) {
+    init(preferences: Preferences = Preferences(),
+         widgetStore: SharedSnapshotStore? = SharedSnapshotStore(),
+         autoStartRefresh: Bool = true,
+         reconnectInitialDelay: Duration = .seconds(8),
+         reconnectRetryDelay: Duration = .seconds(2)) {
         self.preferences = preferences
         self.widgetStore = widgetStore
+        self.autoStartRefresh = autoStartRefresh
+        self.reconnectInitialDelay = reconnectInitialDelay
+        self.reconnectRetryDelay = reconnectRetryDelay
+        self.language = preferences.language
         model.menuBarStyle = preferences.menuBarStyle
         model.draftAddress = GatewayDetector.detectDefaultGateway() ?? model.draftAddress
         wireCallbacks()
-        publishWidget(.disconnected)
+        observeLanguageChanges()
+        publishWidget(WidgetSnapshot(state: .disconnected, language: language), forceReload: true)
     }
 
-    func shutdown() { disconnectSession(preservingDraft: false) }
+    func shutdown() {
+        if let languageObserver {
+            NotificationCenter.default.removeObserver(languageObserver)
+            self.languageObserver = nil
+        }
+        disconnectSession(preservingDraft: false)
+    }
+
+    func setLanguage(_ newLanguage: AppLanguage) {
+        preferences.language = newLanguage
+        language = newLanguage
+        widgetStore?.writeLanguage(newLanguage)
+        republishWidgetForLanguageChange()
+        onStatusItemNeedsUpdate?()
+    }
+
+    private func observeLanguageChanges() {
+        languageObserver = NotificationCenter.default.addObserver(
+            forName: .appLanguageDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let updated = notification.object as? AppLanguage
+            MainActor.assumeIsolated {
+                self?.handleLanguageDidChange(updated)
+            }
+        }
+    }
+
+    private func handleLanguageDidChange(_ updated: AppLanguage?) {
+        let resolved = updated ?? preferences.language
+        if language != resolved {
+            language = resolved
+        }
+        republishWidgetForLanguageChange()
+        onStatusItemNeedsUpdate?()
+    }
+
+    private func republishWidgetForLanguageChange() {
+        let currentLanguage = language
+        L10n.withLanguage(currentLanguage) {
+            if model.data.isLive, let snapshot = model.data.snapshot {
+                publishWidget(WidgetSnapshot(snapshot: snapshot, stale: stale, language: currentLanguage))
+            } else {
+                publishWidget(WidgetSnapshot(state: .disconnected, language: currentLanguage))
+            }
+        }
+    }
 
     private func wireCallbacks() {
         model.connect = { [weak self] in self?.connect() }
@@ -553,35 +685,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.model.route = self.aboutReturnRoute == .connect && self.model.data.isLive ? .main : self.aboutReturnRoute
         }
         model.setCellLockEnabled = { [weak self] enabled in
-            self?.mutateRadioLocks("已\(enabled ? "开启小区锁定" : "关闭小区锁定")") { try await $0.setCellLockEnabled(enabled) }
+            self?.mutateRadioLocks(enabled
+                ? L10n.t("已开启小区锁定", "Cell lock enabled")
+                : L10n.t("已关闭小区锁定", "Cell lock disabled")) { try await $0.setCellLockEnabled(enabled) }
         }
         model.setBandLockEnabled = { [weak self] enabled, lte, nr in
-            self?.mutateRadioLocks("已\(enabled ? "开启频段锁定" : "关闭频段锁定")") { try await $0.setBandLockEnabled(enabled, lte: lte, nr: nr) }
+            self?.mutateRadioLocks(enabled
+                ? L10n.t("已开启频段锁定", "Band lock enabled")
+                : L10n.t("已关闭频段锁定", "Band lock disabled")) { try await $0.setBandLockEnabled(enabled, lte: lte, nr: nr) }
         }
         model.addLockedCell = { [weak self] cell in
-            self?.mutateRadioLocks("已添加候选小区") { try await $0.addLockedCell(cell) }
+            self?.mutateRadioLocks(L10n.t("已添加候选小区", "Candidate cell added")) { try await $0.addLockedCell(cell) }
         }
         model.updateLockedCell = { [weak self] cell in
-            self?.mutateRadioLocks("已更新候选小区") { try await $0.updateLockedCell(cell) }
+            self?.mutateRadioLocks(L10n.t("已更新候选小区", "Candidate cell updated")) { try await $0.updateLockedCell(cell) }
         }
         model.deleteLockedCell = { [weak self] cell in
-            self?.mutateRadioLocks("已删除候选小区") { try await $0.deleteLockedCell(cell) }
+            self?.mutateRadioLocks(L10n.t("已删除候选小区", "Candidate cell removed")) { try await $0.deleteLockedCell(cell) }
         }
         model.disableLocks = { [weak self] in
-            self?.mutateRadioLocks("已关闭全部锁定") { try await $0.disableRadioLocks() }
+            self?.mutateRadioLocks(L10n.t("已关闭全部锁定", "All radio locks disabled")) { try await $0.disableRadioLocks() }
         }
         model.setAirplaneMode = { [weak self] enabled in
-            self?.mutateMobileNetwork(enabled ? "已开启飞行模式" : "已关闭飞行模式") {
+            self?.mutateMobileNetwork(enabled
+                ? L10n.t("已开启飞行模式", "Airplane mode enabled")
+                : L10n.t("已关闭飞行模式", "Airplane mode disabled")) {
                 try await $0.setAirplaneMode(enabled)
             }
         }
         model.setCellularData = { [weak self] enabled in
-            self?.mutateMobileNetwork(enabled ? "已开启蜂窝数据" : "已关闭蜂窝数据") {
+            self?.mutateMobileNetwork(enabled
+                ? L10n.t("已开启蜂窝数据", "Cellular data enabled")
+                : L10n.t("已关闭蜂窝数据", "Cellular data disabled")) {
                 try await $0.setCellularData(enabled)
             }
         }
         model.saveAntenna = { [weak self] enabled, type in
-            self?.mutateMobileNetwork(enabled ? "已启用外置天线（\(type.title)）" : "已关闭外置天线") {
+            self?.mutateMobileNetwork(enabled
+                ? L10n.format("已启用外置天线（%@）", "External antenna enabled (%@)", type.title)
+                : L10n.t("已关闭外置天线", "External antenna disabled")) {
                 try await $0.setAntenna(enabled: enabled, type: type)
             }
         }
@@ -726,9 +868,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     var menuAccessibilityLabel: String {
-        if !model.data.connected { return "FiberHomeCPEManager，未连接" }
-        let signal = model.data.signalBars.map { "\($0) 格信号" } ?? "信号未知"
-        return "FiberHomeCPEManager，\(model.data.network)，\(signal)，\(menuLabelText)"
+        if !model.data.connected {
+            return L10n.t("FiberHomeCPEManager，未连接", "FiberHomeCPEManager, disconnected")
+        }
+        let signal = model.data.signalBars.map {
+            L10n.format("%d 格信号", "%d signal bars", $0)
+        } ?? L10n.t("信号未知", "signal unknown")
+        let label = menuLabelText
+        if label.isEmpty {
+            return L10n.format("FiberHomeCPEManager，%@，%@",
+                               "FiberHomeCPEManager, %@, %@",
+                               model.data.network, signal)
+        }
+        return L10n.format("FiberHomeCPEManager，%@，%@，%@",
+                           "FiberHomeCPEManager, %@, %@, %@",
+                           model.data.network, signal, label)
     }
 
     func startMenuBarRefresh() {
@@ -776,9 +930,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         currentCredentials = nil
         do {
             try keychain.delete()
-            model.notices.show("已清除保存的密码，下次需要手动登录", tone: .success)
+            model.notices.show(L10n.t("已清除保存的密码，下次需要手动登录",
+                                      "Saved password cleared. Manual sign-in will be required next time."),
+                               tone: .success)
         } catch {
-            model.notices.show("未能清除钥匙串条目：\(error.localizedDescription)", tone: .error)
+            model.notices.show(L10n.format("未能清除钥匙串条目：%@",
+                                           "Failed to clear Keychain item: %@",
+                                           error.localizedDescription),
+                               tone: .error)
         }
     }
 
@@ -814,7 +973,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             keychainLoadFailed = true
             preferences.rememberConnection = false
             model.savePassword = false
-            model.notices.show("无法读取已保存的连接，请重新输入密码。", tone: .error)
+            model.notices.show(L10n.t("无法读取已保存的连接，请重新输入密码。",
+                                      "Could not load saved connection. Please re-enter your password."),
+                               tone: .error)
         }
     }
 
@@ -826,7 +987,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .authentication:
             return true
         case .loginRejected(let message):
+            let lowered = message.lowercased()
             return message.contains("密码") || message.contains("次数")
+                || lowered.contains("password") || lowered.contains("attempts")
         default:
             return false
         }
@@ -834,11 +997,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func connect() {
         guard !model.busy else { return }
+        model.connectError = nil
         let addressText = model.draftAddress
         let username = model.draftUsername
         let password = PasswordInput.halfWidth(model.draftPassword).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !password.isEmpty else {
-            model.connectError = "请输入密码"
+            model.connectError = L10n.t("请输入密码", "Please enter the password.")
             return
         }
         let address: DeviceAddress
@@ -881,7 +1045,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.reloadSettings()
                 self.reloadRadioLocks()
                 self.reloadReservations()
-                if self.widgetStore != nil { WidgetCenter.shared.reloadAllTimelines() }
+                self.publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: self.language),
+                                   forceReload: true)
             } catch {
                 guard self.generation == id else { return }
                 self.model.busy = false
@@ -893,8 +1058,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let clearPassword = Self.isCredentialFailure(error)
                 if clearPassword { self.model.draftPassword = "" }
                 self.model.connectError = error.localizedDescription
-                    + (clearPassword ? " 密码已清空，请重新输入。" : "")
-                self.publishWidget(WidgetSnapshot.disconnected)
+                    + (clearPassword ? L10n.t(" 密码已清空，请重新输入。", " Password cleared; please re-enter.") : "")
+                self.publishWidget(WidgetSnapshot(state: .disconnected, language: self.language))
                 self.session = nil
                 self.activeSessionID = nil
                 self.model.route = .connect
@@ -914,7 +1079,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         refreshTask?.cancel(); refreshTask = nil
         model.settingsBusy = true
         model.uplinkSwitchTarget = target
-        model.notices.show("正在切换到\(target.title)…", tone: .info)
+        model.notices.show(L10n.format("正在切换到%@…", "Switching to %@…", target.title), tone: .info)
 
         Task { [weak self] in
             guard let self else { return }
@@ -953,7 +1118,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.lastSettingsReadAt = Date()
                 self.model.settingsBusy = false
                 self.model.uplinkSwitchTarget = nil
-                self.model.notices.show(applied ? "已切换到\(target.title)" : "设备未确认切换结果", tone: applied ? .success : .error)
+                self.model.notices.show(
+                    applied ? L10n.format("已切换到%@", "Switched to %@", target.title)
+                            : L10n.t("设备未确认切换结果", "Device did not confirm the switch."),
+                    tone: applied ? .success : .error
+                )
             } catch {
                 guard self.generation == id, self.activeSessionID == id,
                       self.uplinkOperationID == operationID else { return }
@@ -963,7 +1132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 }
                 guard error is URLError else {
                     self.model.settingsBusy = false; self.model.uplinkSwitchTarget = nil
-                    self.model.notices.show("切换失败：\(error.localizedDescription)", tone: .error)
+                    self.model.notices.show(L10n.format("切换失败：%@", "Switch failed: %@", error.localizedDescription), tone: .error)
                     self.reloadSettings(quiet: true)
                     return
                 }
@@ -971,29 +1140,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 // kills this session; reconnect before deciding the switch failed.
                 self.invalidateDeviceData()
                 self.model.settingsBusy = true; self.model.uplinkSwitchTarget = target
-                self.model.notices.show("切换中连接中断，正在重连…", tone: .info)
-                let recoveredID = await self.reconnect(using: credentials, replacing: id)
-                guard (recoveredID != nil && self.activeSessionID == recoveredID)
-                    || (recoveredID == nil && self.activeSessionID == id) else { return }
+                self.model.notices.show(L10n.t("切换中连接中断，正在重连…", "Connection dropped during switch. Reconnecting…"), tone: .info)
+                let recovered = await self.reconnect(using: credentials, replacing: id)
+                guard self.uplinkOperationID == operationID else { return }
+                self.uplinkOperationID = nil
                 self.model.settingsBusy = false
                 self.model.uplinkSwitchTarget = nil
-                if recoveredID != nil {
-                    self.model.notices.show("连接已恢复，请确认上行模式", tone: .success)
-                } else {
-                    self.model.notices.show("切换后无法连接设备：\(error.localizedDescription)", tone: .error)
+                if let (recoveredID, reading) = recovered, self.activeSessionID == recoveredID {
+                    self.finishReconnect(reading: reading)
+                    self.model.notices.show(L10n.t("连接已恢复，请确认上行模式", "Connection restored. Please verify the uplink mode."), tone: .success)
+                } else if self.activeSessionID == id {
+                    self.startRefresh()
+                    self.model.notices.show(L10n.format("切换后无法连接设备：%@", "Unable to reach device after switching: %@", error.localizedDescription), tone: .error)
                 }
             }
         }
     }
 
     /// Shared recovery after an uplink switch or a router reboot.
+    /// Returns the new session ID and initial reading without running secondary reloads
+    /// while the caller still holds `settingsBusy` / `uplinkOperationID`.
     private func reconnect(using credentials: Credentials, replacing originalID: UUID,
-                           attempts: Int = 6, initialDelay: Duration = .zero) async -> UUID? {
+                           attempts: Int = 6, initialDelay: Duration = .zero) async -> (id: UUID, reading: SessionReading)? {
         guard let address = try? DeviceAddress(credentials.address) else { return nil }
         do { try await Task.sleep(for: initialDelay) } catch { return nil }
         for _ in 0..<attempts {
             guard generation == originalID, activeSessionID == originalID, !Task.isCancelled else { return nil }
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: reconnectRetryDelay)
             guard generation == originalID, activeSessionID == originalID, !Task.isCancelled else { return nil }
             let fresh = DeviceSession(address: address)
             do {
@@ -1007,16 +1180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 activeSessionID = newID
                 generation = newID
                 dataEpoch = UUID()
-                apply(reading)
-                model.data.connected = true
-                stale = false
-                reloadSettings()
-                reloadRadioLocks()
-                reloadReservations()
-                reloadMessages()
-                startRefresh()
-                onStatusItemNeedsUpdate?()
-                return newID
+                return (newID, reading)
             } catch {
                 await fresh.close()
                 if Self.isCredentialFailure(error) { break }
@@ -1025,6 +1189,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
         }
         return nil
+    }
+
+    /// Applies a reconnected session's reading and kicks off all post-reconnect reloads
+    /// once `uplinkOperationID` and `model.settingsBusy` have been cleared by the caller.
+    private func finishReconnect(reading: SessionReading) {
+        apply(reading)
+        model.data.connected = true
+        stale = false
+        publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: language),
+                      forceReload: true)
+        reloadSettings()
+        reloadRadioLocks()
+        reloadReservations()
+        reloadMessages()
+        startRefresh()
+        onStatusItemNeedsUpdate?()
     }
 
 
@@ -1052,7 +1232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             // A Keychain failure must not break a working session; report it instead.
             preferences.rememberConnection = false
             model.savePassword = false
-            model.notices.show("未能写入钥匙串：\(error.localizedDescription)", tone: .error)
+            model.notices.show(L10n.format("未能写入钥匙串：%@", "Failed to save to Keychain: %@", error.localizedDescription), tone: .error)
         }
     }
 
@@ -1095,7 +1275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         reservationInFlight = false
         lastSettingsReadAt = .distantPast; lastSMSReadAt = .distantPast
         stale = true
-        publishWidget(.disconnected)
+        publishWidget(WidgetSnapshot(state: .disconnected, language: language))
         onStatusItemNeedsUpdate?()
     }
 
@@ -1112,7 +1292,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if primaryRead || error is URLError {
             let wasLive = model.data.isLive
             invalidateDeviceData()
-            if wasLive { model.notices.show("连接暂时中断，正在等待设备恢复。", tone: .info) }
+            if wasLive {
+                model.notices.show(L10n.t("连接暂时中断，正在等待设备恢复。",
+                                          "Connection interrupted. Waiting for device to recover."),
+                                   tone: .info)
+            }
             if let session { Task { await session.resetTrafficBaseline() } }
             return true
         }
@@ -1125,7 +1309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let session, let credentials = currentCredentials else {
             disconnectSession(preservingDraft: true, resetPages: false)
             model.route = .connect
-            model.connectError = "登录已失效，请重新登录。"
+            model.connectError = L10n.t("登录已失效，请重新登录。", "Session expired. Please sign in again.")
             return
         }
         refreshTask?.cancel(); refreshTask = nil
@@ -1143,6 +1327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard self.activeSessionID == id, !Task.isCancelled else { return }
                 self.apply(reading)
                 self.stale = false
+                self.publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: self.language))
                 self.reloadSettings(quiet: true)
                 self.reloadRadioLocks(); self.reloadReservations()
                 self.reloadMessages(quiet: true)
@@ -1151,7 +1336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.disconnectSession(preservingDraft: true, resetPages: false)
                 self.model.busy = false
                 self.model.route = .connect
-                self.model.connectError = "自动重新登录失败，请重新登录。"
+                self.model.connectError = L10n.t("自动重新登录失败，请重新登录。", "Automatic sign-in failed. Please sign in again.")
             }
         }
     }
@@ -1181,20 +1366,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard self.activeSessionID == id, self.uplinkOperationID == operationID else { return }
                 self.invalidateDeviceData()
                 self.model.settingsBusy = true
-                self.model.statusMessage = "正在重启路由器，等待重新连接…"
-                self.model.notices.show("正在重启路由器，等待重新连接…", tone: .info)
-                let recoveredID = await self.reconnect(using: credentials, replacing: id,
-                                                       attempts: 45, initialDelay: .seconds(8))
+                let rebootMessage = L10n.t("正在重启路由器，等待重新连接…", "Rebooting router, waiting to reconnect…")
+                self.model.statusMessage = rebootMessage
+                self.model.notices.show(rebootMessage, tone: .info)
+                let recovered = await self.reconnect(using: credentials, replacing: id,
+                                                     attempts: 45, initialDelay: self.reconnectInitialDelay)
                 guard self.uplinkOperationID == operationID else { return }
-                if let recoveredID, self.activeSessionID == recoveredID {
-                    self.model.notices.show("路由器已重新连接", tone: .success)
+                self.uplinkOperationID = nil
+                self.model.settingsBusy = false
+                self.model.rebooting = false
+                self.model.statusMessage = nil
+                if let (recoveredID, reading) = recovered, self.activeSessionID == recoveredID {
+                    self.finishReconnect(reading: reading)
+                    self.model.notices.show(L10n.t("路由器已重新连接", "Router reconnected"), tone: .success)
                 } else if self.activeSessionID == id {
-                    self.model.notices.show("暂未连接到路由器，将继续自动重试。", tone: .error)
+                    self.startRefresh()
+                    self.model.notices.show(L10n.t("暂未连接到路由器，将继续自动重试。",
+                                                   "Unable to reach router yet. Continuing to retry automatically."),
+                                            tone: .error)
                 }
             } catch {
                 guard self.activeSessionID == id else { return }
                 if !self.handleSessionFailure(error, id: id, epoch: self.dataEpoch) {
-                    self.model.notices.show("重启失败：\(error.localizedDescription)", tone: .error)
+                    self.model.notices.show(L10n.format("重启失败：%@", "Reboot failed: %@", error.localizedDescription), tone: .error)
                 }
             }
         }
@@ -1221,7 +1415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// so the reading does not visibly freeze when the popover closes. Only one request
     /// batch is ever started by this loop; LocalTransport serialises the device calls.
     func startRefresh() {
-        guard refreshTask == nil, session != nil else { return }
+        guard autoStartRefresh, refreshTask == nil, session != nil else { return }
         refreshTask = Task { [weak self] in
             let clock = ContinuousClock()
             while !Task.isCancelled {
@@ -1252,7 +1446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             apply(reading)
             stale = false
             model.data.connected = true
-            publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false))
+            publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: language))
             let controlsVisible = model.route == .main && model.tab == 2
             let settingsDue = !wasLive || includeSettings
                 || (controlsVisible
@@ -1322,10 +1516,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     // MARK: Widget hand-off
 
-    private func publishWidget(_ snapshot: WidgetSnapshot) {
+    private func publishWidget(_ snapshot: WidgetSnapshot, forceReload: Bool = false) {
         guard let widgetStore else { return }
         widgetStore.write(snapshot)
-        WidgetCenter.shared.reloadAllTimelines()
+        let now = Date()
+        let stateChanged = snapshot.state != lastWidgetState || snapshot.language != lastWidgetLanguage
+        let intervalElapsed = now.timeIntervalSince(lastWidgetReloadAt) >= Self.widgetReloadInterval
+        if forceReload || stateChanged || intervalElapsed {
+            lastWidgetState = snapshot.state
+            lastWidgetLanguage = snapshot.language
+            lastWidgetReloadAt = now
+            widgetTimelineReloadCount += 1
+            WidgetCenter.shared.reloadAllTimelines()
+        }
     }
 
     // MARK: Secondary actions
@@ -1333,7 +1536,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// Enables/disables one SSID. The switch is optimistic in the UI, then the device is
     /// re-read; a rejected write snaps it back with an error reminder.
     private func toggleSSID(_ network: WiFiNetwork, enabled: Bool) {
-        mutateSettings(enabled ? "已开启 \(network.ssid)" : "已关闭 \(network.ssid)") { session in
+        mutateSettings(enabled
+            ? L10n.format("已开启 %@", "Enabled %@", network.ssid)
+            : L10n.format("已关闭 %@", "Disabled %@", network.ssid)) { session in
             try await session.setSSIDEnabled(index: network.id, enabled: enabled)
         }
     }
@@ -1341,25 +1546,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func renameSSID(_ network: WiFiNetwork, name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        mutateSettings("已将 \(network.ssid) 重命名为 \(trimmed)") { session in
+        mutateSettings(L10n.format("已将 %@ 重命名为 %@", "Renamed %@ to %@", network.ssid, trimmed)) { session in
             try await session.renameSSID(index: network.id, ssid: trimmed)
         }
     }
 
     private func saveReboot(enabled: Bool, time: String, weekday: String) {
-        mutateSettings("已保存定时重启计划") { session in
+        mutateSettings(L10n.t("已保存定时重启计划", "Scheduled reboot saved")) { session in
             try await session.setTimedReboot(enabled: enabled, time: time, weekday: weekday)
         }
     }
 
     private func saveLED(_ enabled: Bool) {
-        mutateSettings(enabled ? "已开启机身指示灯" : "已关闭机身指示灯") { session in
+        mutateSettings(enabled
+            ? L10n.t("已开启机身指示灯", "Device LED enabled")
+            : L10n.t("已关闭机身指示灯", "Device LED disabled")) { session in
             try await session.setLEDEnabled(enabled)
         }
     }
 
     private func saveFan(_ mode: FanMode) {
-        mutateSettings("风扇已切换为\(mode.title)") { session in
+        mutateSettings(L10n.format("风扇已切换为%@", "Fan mode set to %@", mode.title)) { session in
             try await session.setFanMode(mode)
         }
     }
@@ -1368,15 +1575,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let session, let id = activeSessionID, model.data.isLive else { return }
         let epoch = dataEpoch
         reloadRadioLocks()
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             do {
                 let cells = try await session.discoverableCells()
-                guard isCurrent(id, epoch: epoch) else { return }
-                model.cells = cells
+                guard self.isCurrent(id, epoch: epoch) else { return }
+                self.model.cells = cells
             } catch {
-                guard !handleSessionFailure(error, id: id, epoch: epoch) else { return }
-                model.cells = []
-                model.notices.show("小区读取失败：\(error.localizedDescription)", tone: .error)
+                guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                self.model.cells = []
+                self.model.notices.show(L10n.format("小区读取失败：%@", "Failed to read cells: %@", error.localizedDescription), tone: .error)
             }
         }
     }
@@ -1394,7 +1602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func reloadMessages(quiet: Bool = false) {
         guard session != nil, activeSessionID != nil, model.data.isLive else {
             if !quiet {
-                model.notices.show("未连接", tone: .error)
+                model.notices.show(L10n.t("未连接", "Disconnected"), tone: .error)
             }
             return
         }
@@ -1430,9 +1638,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 self.lastSMSReadAt = Date()
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                if request.quiet && !self.model.threads.isEmpty { return }
                 self.model.threads = []; self.model.smsLastSync = nil
                 self.model.selectedThreadID = nil; self.model.smsRoute = .threads
-                self.model.notices.show("短信读取失败：\(error.localizedDescription)", tone: .error)
+                self.model.notices.show(L10n.format("短信读取失败：%@", "Failed to read SMS: %@", error.localizedDescription), tone: .error)
             }
         }
     }
@@ -1486,7 +1695,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                                                                          in: self.model.threads[index])
                 }
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
-                self.model.notices.show("未能标记已读：\(error.localizedDescription)", tone: .error)
+                self.model.notices.show(L10n.format("未能标记已读：%@", "Failed to mark as read: %@", error.localizedDescription), tone: .error)
                 return
             }
         }
@@ -1500,7 +1709,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func reloadSettings(quiet: Bool = false) {
         guard let session, let id = activeSessionID, model.data.isLive else {
             if !quiet {
-                model.notices.show("未连接", tone: .error)
+                model.notices.show(L10n.t("未连接", "Disconnected"), tone: .error)
             }
             return
         }
@@ -1526,8 +1735,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.settingsReadInFlight = false
                 self.lastSettingsReadAt = Date()
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                if quiet && self.model.settings != nil { return }
                 self.model.settings = nil
-                self.model.notices.show("读取设置失败：\(error.localizedDescription)", tone: .error)
+                self.model.notices.show(L10n.format("读取设置失败：%@", "Failed to read settings: %@", error.localizedDescription), tone: .error)
             }
         }
     }
@@ -1550,7 +1760,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         publish: @MainActor (Value) -> Void
     ) async throws {
         guard let session, let id = activeSessionID, model.data.isLive else {
-            throw CPEError.unsupported("连接暂时中断，请恢复连接后重试。")
+            throw CPEError.unsupported(L10n.t("连接暂时中断，请恢复连接后重试。",
+                                              "Connection interrupted. Please try again after reconnecting."))
         }
         let occupied = switch scope {
         case .settings: model.settingsBusy
@@ -1587,7 +1798,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             guard let self else { return }
             do { try await self.performMutation(scope, success: success, action: action, publish: publish) }
             catch {
-                guard !(error is CancellationError), error as? CPEError != .authentication else { return }
+                guard !(error is CancellationError),
+                      !(error is URLError),
+                      error as? CPEError != .authentication else { return }
                 self.model.notices.show(error.localizedDescription, tone: .error)
             }
         }
@@ -1598,14 +1811,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         runMutation(.settings, success: success, action: { session in
             guard try await action(session) else { throw CPEError.rejected }
             return try await session.readSettings()
-        }, publish: { [self] settings in
-            model.settings = settings; lastSettingsReadAt = Date()
+        }, publish: { [weak self] settings in
+            self?.model.settings = settings
+            self?.lastSettingsReadAt = Date()
         })
     }
 
     /// Sends from the inline reply bar of a conversation.
     func sendReply(to thread: SMSThread, body: String) {
-        guard let session, let id = activeSessionID, model.data.isLive else { model.notices.show("未连接", tone: .error); return }
+        guard let session, let id = activeSessionID, model.data.isLive else {
+            model.notices.show(L10n.t("未连接", "Disconnected"), tone: .error)
+            return
+        }
         let epoch = dataEpoch
         let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !model.smsBusy else { return }
@@ -1623,7 +1840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.appendSentMessage(to: thread.phone, body: text)
                 self.model.selectedThreadID = thread.phone
                 self.model.smsRoute = .thread
-                self.model.notices.show("短信已发送", tone: .success)
+                self.model.notices.show(L10n.t("短信已发送", "Message sent"), tone: .success)
                 self.reloadMessages(quiet: true)
                 try? await Task.sleep(for: .milliseconds(1_500))
                 guard self.isCurrent(id, epoch: epoch) else { return }
@@ -1639,12 +1856,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func sendSMS() {
-        guard let session, let id = activeSessionID, model.data.isLive else { model.notices.show("未连接", tone: .error); return }
+        guard let session, let id = activeSessionID, model.data.isLive else {
+            model.notices.show(L10n.t("未连接", "Disconnected"), tone: .error)
+            return
+        }
         let epoch = dataEpoch
         let number = model.draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = model.draftBody.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !number.isEmpty, !body.isEmpty else {
-            model.notices.show("请填写接收号码和短信内容", tone: .error)
+            model.notices.show(L10n.t("请填写接收号码和短信内容", "Please enter a recipient number and message body."), tone: .error)
             return
         }
         guard !model.smsBusy else { return }
@@ -1660,7 +1880,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.appendSentMessage(to: number, body: body)
                 self.model.selectedThreadID = number
                 self.model.smsRoute = .thread
-                self.model.notices.show("短信已发送", tone: .success)
+                self.model.notices.show(L10n.t("短信已发送", "Message sent"), tone: .success)
                 self.reloadMessages(quiet: true)
                 try? await Task.sleep(for: .milliseconds(1_500))
                 guard self.isCurrent(id, epoch: epoch) else { return }
@@ -1671,7 +1891,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.model.smsBusy = false
                 defer { self.runNextSMSRead() }
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
-                self.model.notices.show("发送失败：\(error.localizedDescription)", tone: .error)
+                self.model.notices.show(L10n.format("发送失败：%@", "Failed to send message: %@", error.localizedDescription), tone: .error)
             }
         }
     }
@@ -1679,11 +1899,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applyLock(to cell: CellRecord?) {
         guard let cell, let channel = cell.channel.flatMap(Int.init), let pci = Int(cell.pci),
               cell.tech == .nr || cell.tech == .lte else {
-            model.notices.show("缺少小区频点或 PCI，无法锁定", tone: .error)
+            model.notices.show(L10n.t("缺少小区频点或 PCI，无法锁定", "Missing cell channel or PCI; cannot lock."), tone: .error)
             return
         }
         let candidate = LockedCell(index: 0, act: cell.tech == .nr ? 2 : 1, arfcn: channel, pci: pci)
-        mutateRadioLocks("已开启小区锁定") { session in
+        mutateRadioLocks(L10n.t("已开启小区锁定", "Cell lock enabled")) { session in
             try await session.lockCell(candidate)
         }
     }
@@ -1696,28 +1916,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let readGeneration = radioReadGeneration
         radioReadInFlight = true
         model.lockBusy = true
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             do {
                 let locks = try await session.readRadioLocks()
-                guard isCurrent(id, epoch: epoch), readGeneration == radioReadGeneration else { return }
-                radioReadInFlight = false
-                model.lockBusy = false
-                model.radioLocks = locks; model.lockMode = locks.mode
+                guard self.isCurrent(id, epoch: epoch), readGeneration == self.radioReadGeneration else { return }
+                self.radioReadInFlight = false
+                self.model.lockBusy = false
+                self.model.radioLocks = locks; self.model.lockMode = locks.mode
             } catch {
-                guard isCurrent(id, epoch: epoch), readGeneration == radioReadGeneration else { return }
-                radioReadInFlight = false
-                model.lockBusy = false
-                guard !handleSessionFailure(error, id: id, epoch: epoch) else { return }
-                model.radioLocks = nil; model.lockMode = .unknown
-                model.notices.show("锁定配置读取失败：\(error.localizedDescription)", tone: .error)
+                guard self.isCurrent(id, epoch: epoch), readGeneration == self.radioReadGeneration else { return }
+                self.radioReadInFlight = false
+                self.model.lockBusy = false
+                guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                self.model.radioLocks = nil; self.model.lockMode = .unknown
+                self.model.notices.show(L10n.format("锁定配置读取失败：%@", "Failed to read radio locks: %@", error.localizedDescription), tone: .error)
             }
         }
     }
 
     private func mutateRadioLocks(_ success: String,
                                   _ action: @escaping @MainActor (DeviceSession) async throws -> RadioLockState) {
-        runMutation(.radio, success: success, action: action, publish: { [self] locks in
-            model.radioLocks = locks; model.lockMode = locks.mode
+        runMutation(.radio, success: success, action: action, publish: { [weak self] locks in
+            self?.model.radioLocks = locks
+            self?.model.lockMode = locks.mode
         })
     }
 
@@ -1734,7 +1956,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         mobileReadGeneration += 1
         let readGeneration = mobileReadGeneration
         mobileReadInFlight = true
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             do {
                 let state = try await session.readMobileNetwork()
                 guard self.isCurrent(id, epoch: epoch), readGeneration == self.mobileReadGeneration else { return }
@@ -1745,17 +1968,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 self.mobileReadInFlight = false
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
                 self.model.mobileNetwork = nil
-                self.model.notices.show("移动网络读取失败：\(error.localizedDescription)", tone: .error)
+                self.model.notices.show(L10n.format("移动网络读取失败：%@", "Failed to read mobile network: %@", error.localizedDescription), tone: .error)
             }
         }
     }
 
     private func mutateMobileNetwork(_ success: String,
                                      _ action: @escaping @MainActor (DeviceSession) async throws -> MobileNetworkState) {
-        runMutation(.settings, success: success, action: action, publish: { [self] state in
-            model.mobileNetwork = state
-            lastSettingsReadAt = Date()
-            reloadRadioLocks()
+        runMutation(.settings, success: success, action: action, publish: { [weak self] state in
+            self?.model.mobileNetwork = state
+            self?.lastSettingsReadAt = Date()
+            self?.reloadRadioLocks()
         })
     }
 
@@ -1765,7 +1988,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let epoch = dataEpoch
         ddnsReadInFlight = true
         updateAdvancedBusy()
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             do {
                 let wans = try await session.readWANConnections()
                 let entries = try await session.readDDNS()
@@ -1782,7 +2006,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
                 self.model.ddnsEntries = []
                 self.model.ddnsLoaded = false
-                self.model.notices.show("DDNS 读取失败：\(error.localizedDescription)", tone: .error)
+                self.model.notices.show(L10n.format("DDNS 读取失败：%@", "Failed to read DDNS: %@", error.localizedDescription), tone: .error)
             }
         }
     }
@@ -1793,7 +2017,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let epoch = dataEpoch
         portMappingReadInFlight = true
         updateAdvancedBusy()
-        Task {
+        Task { [weak self] in
+            guard let self else { return }
             do {
                 let wans = try await session.readWANConnections()
                 let entries = try await session.readPortMappings()
@@ -1810,50 +2035,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
                 self.model.portMappings = []
                 self.model.portMappingsLoaded = false
-                self.model.notices.show("端口映射读取失败：\(error.localizedDescription)", tone: .error)
+                self.model.notices.show(L10n.format("端口映射读取失败：%@", "Failed to read port mappings: %@", error.localizedDescription), tone: .error)
             }
         }
     }
 
     private func saveDDNS(_ entry: DDNSEntry?, _ input: DDNSInput) async throws {
-        try await performMutation(.advanced, success: "已保存 DDNS", action: { session in
+        try await performMutation(.advanced, success: L10n.t("已保存 DDNS", "DDNS saved"), action: { session in
             if let entry { return try await session.updateDDNS(entry, with: input) }
             return try await session.addDDNS(input)
         }, publish: { model.ddnsEntries = $0; model.ddnsLoaded = true })
     }
 
     private func deleteDDNS(_ entry: DDNSEntry) async throws {
-        try await performMutation(.advanced, success: "已删除 DDNS", action: {
+        try await performMutation(.advanced, success: L10n.t("已删除 DDNS", "DDNS deleted"), action: {
             try await $0.deleteDDNS(entry)
         }, publish: { model.ddnsEntries = $0 })
     }
 
     private func setDDNSEnabled(_ entry: DDNSEntry, _ enabled: Bool) async throws {
-        try await performMutation(.advanced, success: enabled ? "已启用 DDNS" : "已停用 DDNS", action: {
+        try await performMutation(.advanced,
+                                  success: enabled ? L10n.t("已启用 DDNS", "DDNS enabled") : L10n.t("已停用 DDNS", "DDNS disabled"),
+                                  action: {
             try await $0.setDDNSEnabled(entry, enabled)
         }, publish: { model.ddnsEntries = $0 })
     }
 
     private func addPortMapping(_ input: PortMappingInput) async throws {
-        try await performMutation(.advanced, success: "已添加端口映射", action: {
+        try await performMutation(.advanced, success: L10n.t("已添加端口映射", "Port mapping added"), action: {
             try await $0.addPortMapping(input)
         }, publish: { model.portMappings = $0; model.portMappingsLoaded = true })
     }
 
     private func updatePortMapping(_ entry: PortMappingEntry, _ input: PortMappingInput) async throws {
-        try await performMutation(.advanced, success: "已更新端口映射", action: {
+        try await performMutation(.advanced, success: L10n.t("已更新端口映射", "Port mapping updated"), action: {
             try await $0.updatePortMapping(entry, with: input)
         }, publish: { model.portMappings = $0 })
     }
 
     private func deletePortMapping(_ entry: PortMappingEntry) async throws {
-        try await performMutation(.advanced, success: "已删除端口映射", action: {
+        try await performMutation(.advanced, success: L10n.t("已删除端口映射", "Port mapping deleted"), action: {
             try await $0.deletePortMapping(entry)
         }, publish: { model.portMappings = $0 })
     }
 
     private func setPortMappingEnabled(_ entry: PortMappingEntry, _ enabled: Bool) async throws {
-        try await performMutation(.advanced, success: enabled ? "已启用端口映射" : "已停用端口映射", action: {
+        try await performMutation(.advanced,
+                                  success: enabled ? L10n.t("已启用端口映射", "Port mapping enabled") : L10n.t("已停用端口映射", "Port mapping disabled"),
+                                  action: {
             try await $0.setPortMappingEnabled(entry, enabled)
         }, publish: { model.portMappings = $0 })
     }
@@ -1861,7 +2090,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var reservationInFlight = false
     private func reserveIP(for device: ConnectedDevice, ip: String) async throws {
         guard let mac = device.mac else { throw DHCPReservationError.invalidMACAddress }
-        try await performMutation(.reservation, success: "已设置静态 IP", action: {
+        try await performMutation(.reservation, success: L10n.t("已设置静态 IP", "Static IP reserved"), action: {
             try await $0.reserveIP(mac: mac, ip: ip)
         }, publish: { model.reservations = $0 })
     }
@@ -1871,7 +2100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
               let reservation = model.reservations.first(where: {
                   $0.mac.uppercased().replacingOccurrences(of: "-", with: ":") == mac.uppercased().replacingOccurrences(of: "-", with: ":")
               }) else { return }
-        try await performMutation(.reservation, success: "已解除静态 IP 绑定", action: {
+        try await performMutation(.reservation, success: L10n.t("已解除静态 IP 绑定", "Static IP reservation removed"), action: {
             try await $0.removeReservation(reservation)
         }, publish: { model.reservations = $0 })
     }

@@ -4,6 +4,7 @@ import AppKit
 import SwiftUI
 @testable import FHCPECore
 @testable import FHCPEMUI
+@testable import FHCPEM
 
 @MainActor @Suite(.serialized) struct ShellSessionTests {
     @Test(arguments: [ShellView.Route.ddns, .portMapping])
@@ -52,19 +53,54 @@ import SwiftUI
         expectCleared(model)
     }
 
-    @Test func staleReadingPreservesDraftsAndEditors() {
-        let model = populatedModel()
-        model.ddnsEditorPresented = true
-        model.portMappingEditorPresented = true
-        model.ddnsDraft.hostname = "unsaved.example.com"
-        model.portMappingDraft.localIP = "192.168.8.123"
-        model.data.stale = true
-        #expect(model.draftNumber == "10010")
-        #expect(model.draftBody == "draft")
-        #expect(model.replyBody == "reply")
-        #expect(model.ddnsEditorPresented && model.portMappingEditorPresented)
-        #expect(model.ddnsDraft.hostname == "unsaved.example.com")
-        #expect(model.portMappingDraft.localIP == "192.168.8.123")
+    @Test func staleReadingPreservesDraftsAndEditors() async throws {
+        let server = try FakeCPE()
+        let port = try server.start()
+        var stopped = false
+        defer { if !stopped { server.stop() } }
+        let suite = "fhcpem.shellsession.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = AppStore(
+            preferences: Preferences(defaults: defaults),
+            widgetStore: nil,
+            autoStartRefresh: false
+        )
+        defer { store.shutdown() }
+        store.model.draftAddress = "http://127.0.0.1:\(port)"
+        store.model.draftPassword = "test-password"
+        store.connect()
+
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        while !(store.model.data.isLive && !store.model.busy), clock.now < deadline {
+            try await clock.sleep(for: .milliseconds(10))
+        }
+        try #require(store.model.data.isLive)
+
+        store.model.draftNumber = "10010"
+        store.model.draftBody = "draft"
+        store.model.replyBody = "reply"
+        store.model.ddnsEditorPresented = true
+        store.model.portMappingEditorPresented = true
+        store.model.ddnsDraft.hostname = "unsaved.example.com"
+        store.model.portMappingDraft.localIP = "192.168.8.123"
+
+        // Simulate a transient disconnect hitting `refreshOnce()` -> `handleSessionFailure` -> `invalidateDeviceData()`.
+        server.stop()
+        stopped = true
+        await store.refreshOnce()
+
+        #expect(!store.model.data.isLive)
+        #expect(store.stale)
+        #expect(store.model.route == .main)
+        #expect(store.model.draftNumber == "10010")
+        #expect(store.model.draftBody == "draft")
+        #expect(store.model.replyBody == "reply")
+        #expect(store.model.ddnsEditorPresented && store.model.portMappingEditorPresented)
+        #expect(store.model.ddnsDraft.hostname == "unsaved.example.com")
+        #expect(store.model.portMappingDraft.localIP == "192.168.8.123")
     }
 
     @Test func portAutofillPreservesManuallyChangedValues() {
