@@ -60,6 +60,54 @@ struct SMSThreadMergeTests {
         #expect(merged[0].messages.count == 2)
         #expect(merged[0].messages.map(\.id) == ["send-1", "local-sent-new"])
     }
+
+    @Test func disappearedThreadKeepsOnlyPendingMessagesWithoutResurrectingDeletedHistory() {
+        let local = SMSThread(phone: "10010", messages: [
+            message("deleted received", sent: false, id: "r1", date: "2026/10/18 09:00:00"),
+            message("deleted sent", sent: true, id: "send-1", date: "2026/10/18 09:30:00"),
+            message("fresh pending", sent: true, id: "local-sent-1", date: "2026/10/18 10:00:00")
+        ])
+        let merged = SMSThreadMerge.merge(threads: [], keepingLocal: [local])
+        #expect(merged.count == 1)
+        #expect(merged[0].messages.map(\.id) == ["local-sent-1"])
+    }
+
+    @Test func undatedDevicePlaceholderNeverConfirmsPendingLocalBubble() {
+        let local = SMSThread(phone: "10010", messages: [
+            message("ping", id: "local-sent-1", date: "2026/10/18 10:00:00")
+        ])
+        let device = SMSThread(phone: "10010", messages: [
+            message("ping", id: "send-1", date: "—")
+        ])
+        let merged = SMSThreadMerge.merge(threads: [device], keepingLocal: [local])
+        #expect(merged[0].messages.map(\.id) == ["send-1", "local-sent-1"])
+        #expect(merged[0].lastMessage?.id == "local-sent-1")
+    }
+
+    @Test func parsedDateComparisonAvoidsLexicographicalMismatch() {
+        // "2026/9/5" > "2026/10/05" lexicographically, but is actually a month earlier.
+        let local = SMSThread(phone: "10010", messages: [
+            message("ping", id: "local-sent-1", date: "2026/10/05 10:00:00")
+        ])
+        let device = SMSThread(phone: "10010", messages: [
+            message("ping", id: "send-old", date: "2026/9/5 10:00:00")
+        ])
+        let merged = SMSThreadMerge.merge(threads: [device], keepingLocal: [local])
+        #expect(merged[0].messages.contains { $0.id == "local-sent-1" })
+    }
+
+    @Test func oneDeviceSentMessageConsumesAtMostOnePendingLocalBubble() {
+        let local = SMSThread(phone: "10010", messages: [
+            message("ping", id: "local-sent-1", date: "2026/10/18 10:00:00"),
+            message("ping", id: "local-sent-2", date: "2026/10/18 10:00:02")
+        ])
+        let device = SMSThread(phone: "10010", messages: [
+            message("ping", id: "send-1", date: "2026/10/18 10:00:03")
+        ])
+        let merged = SMSThreadMerge.merge(threads: [device], keepingLocal: [local])
+        #expect(merged[0].messages.count == 2)
+        #expect(merged[0].messages.map(\.id) == ["local-sent-2", "send-1"])
+    }
 }
 
 struct SMSReadMergeTests {

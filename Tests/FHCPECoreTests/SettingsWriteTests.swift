@@ -49,15 +49,39 @@ struct SettingsWriteTests {
         #expect(rpc.calls.first?.data["value"].text == "1")
     }
 
-    @Test func timedRebootWritesAllThreeNodes() async throws {
+    @Test func ssidOutOfRangeIndexIsRejected() async {
+        let rpc = RecordingRPC()
+        for invalidIndex in [-1, 0, 9, 100] {
+            await #expect(throws: CPEError.rejected) {
+                _ = try await SettingsService(rpc: rpc).setSSIDEnabled(index: invalidIndex, enabled: true)
+            }
+            await #expect(throws: CPEError.rejected) {
+                _ = try await SettingsService(rpc: rpc).renameSSID(index: invalidIndex, ssid: "MyWiFi")
+            }
+        }
+        #expect(rpc.calls.isEmpty)
+    }
+
+    @Test func timedRebootWritesScheduleBeforeEnableWhenEnabling() async throws {
         let rpc = RecordingRPC()
         _ = try await SettingsService(rpc: rpc).setTimedReboot(enabled: true, time: "04:30",
+                                                               weekday: "Sunday")
+        let urls = rpc.calls.compactMap { $0.data["url"].text }
+        #expect(urls == ["DeviceInfo.TimedReboot.1.time",
+                         "DeviceInfo.TimedReboot.1.week_of_day",
+                         "DeviceInfo.TimedReboot.1.enable"])
+        #expect(rpc.calls.map { $0.data["value"].text } == ["04:30", "Sunday", "1"])
+    }
+
+    @Test func timedRebootWritesEnableFirstWhenDisabling() async throws {
+        let rpc = RecordingRPC()
+        _ = try await SettingsService(rpc: rpc).setTimedReboot(enabled: false, time: "04:30",
                                                                weekday: "Sunday")
         let urls = rpc.calls.compactMap { $0.data["url"].text }
         #expect(urls == ["DeviceInfo.TimedReboot.1.enable",
                          "DeviceInfo.TimedReboot.1.time",
                          "DeviceInfo.TimedReboot.1.week_of_day"])
-        #expect(rpc.calls.map { $0.data["value"].text } == ["1", "04:30", "Sunday"])
+        #expect(rpc.calls.map { $0.data["value"].text } == ["0", "04:30", "Sunday"])
     }
 
     /// A firmware that answers without `success` is treated as the older `result` style.
@@ -136,9 +160,16 @@ struct SettingsWriteTests {
         #expect(FanMode.standard.rawValue == "0")
         #expect(FanMode.silent.rawValue == "1")
         #expect(FanMode.performance.rawValue == "2")
-        #expect(FanMode.standard.title == "标准模式")
-        #expect(FanMode.silent.title == "静音模式")
-        #expect(FanMode.performance.title == "性能模式")
+        L10n.withLanguage(.zhHans) {
+            #expect(FanMode.standard.title == "标准模式")
+            #expect(FanMode.silent.title == "静音模式")
+            #expect(FanMode.performance.title == "性能模式")
+        }
+        L10n.withLanguage(.en) {
+            #expect(FanMode.standard.title == "Standard")
+            #expect(FanMode.silent.title == "Silent")
+            #expect(FanMode.performance.title == "Performance")
+        }
     }
 
     @Test func parseLockedCellsDecodesLiveChildNodeShape() {

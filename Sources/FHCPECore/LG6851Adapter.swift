@@ -22,7 +22,10 @@ public struct LG6851Adapter: DeviceAdapter {
     public func identify() async throws -> String {
         let r = try await rpc.call("get_device_info", data: .null, publicAccess: true)
         guard r["model_name"].text == "LG6851F" else {
-            throw CPEError.unsupported("此型号尚未适配。当前已确认协议的型号为 LG6851F。")
+            throw CPEError.unsupported(L10n.t(
+                "此型号尚未适配。当前已确认协议的型号为 LG6851F。",
+                "Unsupported device model. Currently verified model: LG6851F."
+            ))
         }
         return "LG6851F"
     }
@@ -47,12 +50,30 @@ public struct LG6851Adapter: DeviceAdapter {
     /// 4 wrong username/password · 5 unknown.
     static func loginError(forCode code: String) -> CPEError {
         switch code {
-        case "1": .loginRejected("当前已有用户在其他设备登录，请稍后再试。")
-        case "2": .loginRejected("连续登录错误次数过多，请等待 1 分钟后再试。")
-        case "3": .loginRejected("管理员账号已被禁用，需要恢复出厂设置才能解除。")
-        case "4": .loginRejected("用户名或密码错误，请重试。")
-        case "5": .loginRejected("设备返回未知错误，请稍后重试。")
-        default: .loginRejected("登录被拒绝（设备返回代码 \(code)）。")
+        case "1": .loginRejected(L10n.t(
+            "当前已有用户在其他设备登录，请稍后再试。",
+            "Another user is already signed in on another device. Try again later."
+        ))
+        case "2": .loginRejected(L10n.t(
+            "连续登录错误次数过多，请等待 1 分钟后再试。",
+            "Too many failed login attempts. Wait 1 minute and try again."
+        ))
+        case "3": .loginRejected(L10n.t(
+            "管理员账号已被禁用，需要恢复出厂设置才能解除。",
+            "The administrator account is disabled. A factory reset is required."
+        ))
+        case "4": .loginRejected(L10n.t(
+            "用户名或密码错误，请重试。",
+            "Incorrect username or password. Please try again."
+        ))
+        case "5": .loginRejected(L10n.t(
+            "设备返回未知错误，请稍后重试。",
+            "The device returned an unknown error. Please try again later."
+        ))
+        default: .loginRejected(L10n.t(
+            "登录被拒绝（设备返回代码 \(code)）。",
+            "Login rejected (device code \(code))."
+        ))
         }
     }
 
@@ -145,8 +166,8 @@ public struct LG6851Adapter: DeviceAdapter {
         s.smsCount = r["smsCount"].text.flatMap(Int.init)
 
         let workMode = r["radio.WorkMode"].text ?? ""
-        let nrBand = Self.bandLabel(r["radio.NR_Band"].text)
-        let lteBand = Self.bandLabel(r["radio.BAND"].text)
+        let nrBand = Self.bandLabel(r["radio.NR_Band"].text, isNR: true)
+        let lteBand = Self.bandLabel(r["radio.BAND"].text, isNR: false)
         // The live unit reports WorkMode as the *network architecture* ("SA"), not the
         // radio access technology, so RAT is derived from which band the device reports.
         s.activeTech = Self.tech(nrBand: nrBand, lteBand: lteBand, workMode: workMode)
@@ -197,7 +218,7 @@ public struct LG6851Adapter: DeviceAdapter {
 
         let cellLockOn = r["cellLockEnable"].text == "1"
         if cellLockOn {
-            s.lockedCells = (try? await Self.readLockedCells(rpc)) ?? []
+            s.lockedCells = try await Self.readLockedCells(rpc)
         }
         s.lockMode = Self.lockMode(
             cellEnable: r["cellLockEnable"].text, cells: s.lockedCells,
@@ -215,7 +236,7 @@ public struct LG6851Adapter: DeviceAdapter {
                                    wanConnected: s.wanConnected || s.ethernetConnected)
         // A green lamp means at least one WAN positively reports `Connected`.
         s.uplinkAvailable = s.wanConnected || s.ethernetConnected
-        s.uplinkEvidence = "蜂窝\(s.wanConnected ? "已连接" : "未连接") · 以太网\(s.ethernetConnected ? "已连接" : "未接入")"
+        s.uplinkEvidence = s.formattedUplinkEvidence
 
         s.signalBars = Self.signalBars(signalLevel: r["radio.Signal_Level"].text, snapshot: s)
         s.cells = LG6851ExtendedAdapter.parseCells(
@@ -231,9 +252,18 @@ public struct LG6851Adapter: DeviceAdapter {
             sinrs: r["radio.SINR_NBR"].text,
             arfcns: r["radio.EARFCN_NBR"].text
         )
-        let carrierReply = (try? await read(carrierFields)) ?? .null
+        let carrierReply: JSONValue
+        do {
+            carrierReply = try await read(carrierFields)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch CPEError.authentication {
+            throw CPEError.authentication
+        } catch {
+            carrierReply = .null
+        }
         s.carriers = Self.carriers(carrierReply)
-        s.capabilities = CapabilitySet(bands: true, cells: true, sms: (s.smsCount ?? 0) > 0)
+        s.capabilities = CapabilitySet(bands: true, cells: true, sms: true)
         return s
     }
 
@@ -256,7 +286,7 @@ public struct LG6851Adapter: DeviceAdapter {
             let display: String = {
                 if let deviceName, deviceName != "unknown", !deviceName.isEmpty { return deviceName }
                 if let hostName, hostName != "unknown", !hostName.isEmpty { return hostName }
-                return "未命名设备"
+                return L10n.t("未命名设备", "Unnamed Device")
             }()
             let ip = row["ip"].text ?? "—"
             return ConnectedDevice(
@@ -336,13 +366,21 @@ public struct LG6851Adapter: DeviceAdapter {
         return nil
     }
 
+    static func bandLabel(_ raw: String?, isNR: Bool) -> String? {
+        guard let raw = single(raw) else { return nil }
+        if raw == "0" { return nil }
+        if raw.uppercased().hasPrefix("N") || raw.uppercased().hasPrefix("B") { return raw }
+        guard let number = Int(raw) else { return raw }
+        return isNR ? "n\(number)" : "B\(number)"
+    }
+
     static func bandLabel(_ raw: String?) -> String? {
         guard let raw = single(raw) else { return nil }
         if raw == "0" { return nil }
         if raw.uppercased().hasPrefix("N") || raw.uppercased().hasPrefix("B") { return raw }
         guard let number = Int(raw) else { return raw }
-        // NR bands are commonly n1…n261; LTE B1…B71.
-        return number > 71 ? "n\(number)" : "B\(number)"
+        // Heuristic fallback when caller does not specify RAT: NR-only bands are > 71.
+        return bandLabel(raw, isNR: number > 71)
     }
 
     static func lockMode(cellEnable: String?, cells: [LockedCell],

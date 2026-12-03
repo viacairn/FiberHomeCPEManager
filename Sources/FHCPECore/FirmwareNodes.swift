@@ -11,8 +11,12 @@ struct FirmwareNodes: Sendable {
 
     static func reportSkippedRows(_ count: Int, table: String) {
         guard count > 0 else { return }
+        let message = L10n.t(
+            "\(table)有 \(count) 条记录无法解析，已跳过并显示其余记录。",
+            "\(count) row(s) in \(table) could not be parsed and were skipped."
+        )
         NotificationCenter.default.post(name: .firmwareRowsSkipped, object: nil,
-            userInfo: ["message": "\(table)有 \(count) 条记录无法解析，已跳过并显示其余记录。"])
+            userInfo: ["message": message])
     }
 
     func read(_ fields: [String: String]) async throws -> JSONValue {

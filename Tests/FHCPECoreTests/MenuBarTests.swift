@@ -66,10 +66,12 @@ struct MenuBarTests {
         #expect(text == "—")
     }
 
-    /// A stale reading must not look live.
-    @Test func staleReadingShowsDash() {
-        let text = MenuBarText.label(for: snapshot(bps: 102_400_000, bars: 4), style: .signalAndRate, stale: true)
-        #expect(text == "—")
+    /// A stale reading must not look live, and signal-only must never emit a stray dash.
+    @Test func staleReadingShowsDashOnlyWhenRateIsShown() {
+        let s = snapshot(bps: 102_400_000, bars: 4)
+        #expect(MenuBarText.label(for: s, style: .signalAndRate, stale: true) == "—")
+        #expect(MenuBarText.label(for: s, style: .signalOnly, stale: true) == "")
+        #expect(MenuBarText.label(for: nil, style: .signalOnly, stale: true) == "")
     }
 
     /// No snapshot at all still reserves the segment; the signal-only style carries no text.

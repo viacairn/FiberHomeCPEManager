@@ -33,6 +33,7 @@ public actor DeviceSession {
         _ = try await adapter.identify()
         try await adapter.login(username: username, password: password)
         lastHeartbeatAt = nil
+        resetTrafficBaseline()
         return try await sample()
     }
     public func refresh() async throws -> SessionReading {

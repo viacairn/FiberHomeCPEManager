@@ -8,7 +8,7 @@ public enum AntennaType: String, Sendable, CaseIterable, Codable {
 
     public var title: String {
         switch self {
-        case .automatic: "自动"
+        case .automatic: L10n.t("自动", "Auto")
         case .n41: "N41"
         case .n78n77: "N78/N77"
         }
@@ -63,7 +63,7 @@ public struct MobileNetworkService: Sendable {
         let antennaType = values["antennaType"].text.flatMap(AntennaType.init(rawValue:))
         guard !antennaEnabled || antennaType != nil else { throw CPEError.malformedResponse }
         guard let wan = try await WANDiscovery.cellular(rpc) else {
-            throw CPEError.unsupported("未找到蜂窝 WAN 连接。")
+            throw CPEError.unsupported(L10n.t("未找到蜂窝 WAN 连接。", "Cellular WAN connection not found."))
         }
         let reply = try await nodes.read(["enable": wan.root + "Enable"])
         let dataEnabled = try FirmwareNodes.flag(reply["enable"])
@@ -89,10 +89,13 @@ public struct MobileNetworkService: Sendable {
         let limits = try await nodes.read(["airplane": Self.airplaneNode])
         let airplane = try FirmwareNodes.flag(limits["airplane"])
         guard !airplane else {
-            throw CPEError.unsupported("请先关闭飞行模式，再更改蜂窝数据。")
+            throw CPEError.unsupported(L10n.t(
+                "请先关闭飞行模式，再更改蜂窝数据。",
+                "Turn off Airplane Mode before changing cellular data."
+            ))
         }
         guard let wan = try await WANDiscovery.cellular(rpc) else {
-            throw CPEError.unsupported("未找到蜂窝 WAN 连接。")
+            throw CPEError.unsupported(L10n.t("未找到蜂窝 WAN 连接。", "Cellular WAN connection not found."))
         }
         try await nodes.setSingle(wan.root + "Enable", FirmwareNodes.bool(enabled))
         var state = try await read()

@@ -60,13 +60,13 @@ public struct PortMappingInput: Sendable, Equatable {
     }
 
     public var validationError: String? {
-        guard Self.isIPv4(localIP) else { return "请输入有效的内网 IPv4 地址。" }
+        guard Self.isIPv4(localIP) else { return L10n.t("请输入有效的内网 IPv4 地址。", "Enter a valid local IPv4 address.") }
         guard (1...65535).contains(internalPort), (1...65535).contains(internalEnd),
               (1...65535).contains(externalPort), (1...65535).contains(externalEnd) else {
-            return "端口必须在 1–65535 之间。"
+            return L10n.t("端口必须在 1–65535 之间。", "Ports must be between 1 and 65535.")
         }
-        guard internalPort <= internalEnd else { return "内部端口起始值不能大于结束值。" }
-        guard externalPort <= externalEnd else { return "外部端口起始值不能大于结束值。" }
+        guard internalPort <= internalEnd else { return L10n.t("内部端口起始值不能大于结束值。", "Internal start port cannot exceed end port.") }
+        guard externalPort <= externalEnd else { return L10n.t("外部端口起始值不能大于结束值。", "External start port cannot exceed end port.") }
         return nil
     }
 
@@ -86,7 +86,7 @@ public struct PortMappingService: Sendable {
 
     public func read() async throws -> [PortMappingEntry] {
         let wans = try await WANDiscovery.connections(rpc)
-        guard !wans.isEmpty else { throw CPEError.unsupported("未找到可用的 WAN 连接。") }
+        guard !wans.isEmpty else { throw CPEError.unsupported(L10n.t("未找到可用的 WAN 连接。", "No available WAN connection found.")) }
         var entries: [PortMappingEntry] = []
         var skippedRows = 0
         for wan in wans {
@@ -94,7 +94,7 @@ public struct PortMappingService: Sendable {
             entries += table.entries
             skippedRows += table.rowCount - table.entries.count
         }
-        FirmwareNodes.reportSkippedRows(skippedRows, table: "端口映射表")
+        FirmwareNodes.reportSkippedRows(skippedRows, table: L10n.t("端口映射表", "Port mapping table"))
         return entries.sorted { $0.wan.id == $1.wan.id ? $0.index < $1.index : $0.wan.id < $1.wan.id }
     }
 
@@ -134,17 +134,29 @@ public struct PortMappingService: Sendable {
         if let error = input.validationError { throw CPEError.unsupported(error) }
         let existing = try await readEntries(on: input.wan)
         guard existing.rowCount < Self.maxEntriesPerWAN else {
-            throw CPEError.unsupported("每个 WAN 最多可添加 \(Self.maxEntriesPerWAN) 条端口映射。")
+            throw CPEError.unsupported(L10n.t(
+                "每个 WAN 最多可添加 \(Self.maxEntriesPerWAN) 条端口映射。",
+                "Up to \(Self.maxEntriesPerWAN) port mappings are allowed per WAN."
+            ))
         }
         let index = try await FirmwareNodes(rpc: rpc).add(root: input.wan.portMappingRoot, key: "portMap")
-        try await write(input, index: index)
+        do {
+            try await write(input, index: index)
+        } catch {
+            if (error as? CPEError) != .authentication {
+                try? await FirmwareNodes(rpc: rpc).delete(root: input.wan.portMappingRoot, index: index)
+            }
+            throw error
+        }
         return try await read()
     }
 
     @discardableResult
     public func update(_ entry: PortMappingEntry, with input: PortMappingInput) async throws -> [PortMappingEntry] {
         if let error = input.validationError { throw CPEError.unsupported(error) }
-        guard entry.wan.id == input.wan.id else { throw CPEError.unsupported("端口映射所属 WAN 不一致。") }
+        guard entry.wan.id == input.wan.id else {
+            throw CPEError.unsupported(L10n.t("端口映射所属 WAN 不一致。", "Port mapping belongs to a different WAN."))
+        }
         guard entry.index > 0 else { throw CPEError.malformedResponse }
         try await write(input, index: entry.index)
         return try await read()

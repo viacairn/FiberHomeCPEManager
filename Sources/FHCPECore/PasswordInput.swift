@@ -10,7 +10,7 @@ public enum PasswordInputIssue: Equatable, Sendable {
     public var message: String {
         switch self {
         case .empty:
-            return "请输入密码后再连接"
+            return L10n.t("请输入密码后再连接", "Enter your password before connecting")
 
         }
     }
@@ -35,7 +35,9 @@ public enum PasswordInput {
             case 0x3000:
                 result.append(" ")
             case 0x3001:
-                result.append(",")
+                result.append("\\")
+            case 0x3002:
+                result.append(".")
             default:
                 result.unicodeScalars.append(scalar)
             }

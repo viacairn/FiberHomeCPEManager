@@ -86,6 +86,16 @@ final class FakeCPE: @unchecked Sendable {
     func disableHeartbeat() { queue.sync { supportsHeartbeat = false } }
     private var supportsActivityRenewal = true
     func disableActivityRenewal() { queue.sync { supportsActivityRenewal = false } }
+    private var trailingWhitespace = false
+    func enableTrailingWhitespaceOnEncryptedReply() { queue.sync { trailingWhitespace = true } }
+    private var omitSpeedFields = false
+    private var rxCounterValue = "8000000000"
+    func configureCounterOnlyTraffic(rxBytes: String) {
+        queue.sync {
+            omitSpeedFields = true
+            rxCounterValue = rxBytes
+        }
+    }
 
     // MARK: HTTP
 
@@ -201,7 +211,8 @@ final class FakeCPE: @unchecked Sendable {
             let payload = payload(for: method, request: object["dataObj"])
             guard let key = try? key(), let plain = try? JSONEncoder().encode(payload) else { return http(500, Data()) }
             let cipher = (try? FHCodec.encrypt(plain, key: key)) ?? ""
-            return http(200, Data(("AAAAAA" + cipher).utf8))
+            let suffix = trailingWhitespace ? "\r\n" : ""
+            return http(200, Data(("AAAAAA" + cipher + suffix).utf8))
         }
         return http(404, Data())
     }
@@ -270,10 +281,10 @@ final class FakeCPE: @unchecked Sendable {
         case "PCI": return "85"
         case "TodayTotalBytes": return "9420000000"
         case "MonthTotalBytes": return "126800000000"
-        case "TodayTotalRxBytes": return "8000000000"
+        case "TodayTotalRxBytes": return rxCounterValue
         // Live throughput fields, bytes per second.
-        case "SpeedRxBytes": return "1250000"      // 10 Mbps in bytes/s
-        case "SpeedTxBytes": return "250000"       // 2 Mbps in bytes/s
+        case "SpeedRxBytes": return omitSpeedFields ? "" : "1250000"      // 10 Mbps in bytes/s
+        case "SpeedTxBytes": return omitSpeedFields ? "" : "250000"       // 2 Mbps in bytes/s
         case "TodayTotalTxBytes": return "1420000000"
         case "CarrierName": return "UNICOM"
         case "plmn": return "46001"

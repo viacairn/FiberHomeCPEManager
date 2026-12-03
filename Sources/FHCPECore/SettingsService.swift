@@ -32,11 +32,11 @@ public enum UplinkTarget: String, Sendable, CaseIterable, Codable {
 
     public var title: String {
         switch self {
-        case .cellular: "蜂窝上行"
-        case .ethernet: "以太网上行"
-        case .cellularPreferred: "蜂窝优先"
-        case .ethernetPreferred: "以太网优先"
-        case .aggregation: "双网聚合"
+        case .cellular: L10n.t("蜂窝上行", "Cellular")
+        case .ethernet: L10n.t("以太网上行", "Ethernet")
+        case .cellularPreferred: L10n.t("蜂窝优先", "Cellular Preferred")
+        case .ethernetPreferred: L10n.t("以太网优先", "Ethernet Preferred")
+        case .aggregation: L10n.t("双网聚合", "Dual WAN")
         }
     }
 
@@ -233,11 +233,13 @@ public struct SettingsService: Sendable {
     /// Enables or disables one SSID. Changes can drop associated clients, so callers must
     /// confirm with the user first.
     public func setSSIDEnabled(index: Int, enabled: Bool) async throws -> Bool {
-        try await write("WiFi.SSID.\(index).Enable", FirmwareNodes.bool(enabled))
+        guard (1...8).contains(index) else { throw CPEError.rejected }
+        return try await write("WiFi.SSID.\(index).Enable", FirmwareNodes.bool(enabled))
     }
 
     /// Renames one SSID.
     public func renameSSID(index: Int, ssid: String) async throws -> Bool {
+        guard (1...8).contains(index) else { throw CPEError.rejected }
         let trimmed = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw CPEError.rejected }
         return try await write("WiFi.SSID.\(index).SSID", trimmed)
@@ -245,8 +247,15 @@ public struct SettingsService: Sendable {
 
     /// Timed reboot: `time` is `HH:mm`, `week_of_day` is `Sunday`..`Saturday` or `Everyday`.
     public func setTimedReboot(enabled: Bool, time: String, weekday: String) async throws -> Bool {
-        try await writeAll([
-            ("DeviceInfo.TimedReboot.1.enable", FirmwareNodes.bool(enabled)),
+        if enabled {
+            return try await writeAll([
+                ("DeviceInfo.TimedReboot.1.time", time),
+                ("DeviceInfo.TimedReboot.1.week_of_day", weekday),
+                ("DeviceInfo.TimedReboot.1.enable", FirmwareNodes.bool(true))
+            ])
+        }
+        return try await writeAll([
+            ("DeviceInfo.TimedReboot.1.enable", FirmwareNodes.bool(false)),
             ("DeviceInfo.TimedReboot.1.time", time),
             ("DeviceInfo.TimedReboot.1.week_of_day", weekday)
         ])

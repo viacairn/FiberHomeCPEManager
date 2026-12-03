@@ -6,8 +6,12 @@ public enum DHCPReservationError: Error, LocalizedError, Sendable, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidMACAddress: "设备没有有效的 MAC 地址，无法设置固定 IP。"
-        case .invalidIPAddress: "请输入有效的 IPv4 地址，例如 192.168.8.120。"
+        case .invalidMACAddress:
+            L10n.t("设备没有有效的 MAC 地址，无法设置固定 IP。",
+                   "Device has no valid MAC address for a static IP reservation.")
+        case .invalidIPAddress:
+            L10n.t("请输入有效的 IPv4 地址，例如 192.168.8.120。",
+                   "Enter a valid IPv4 address, e.g. 192.168.8.120.")
         }
     }
 }
@@ -87,7 +91,7 @@ public struct DHCPReservationService: Sendable {
             guard indices.insert(index).inserted, macs.insert(reservation.mac).inserted else { continue }
             reservations.append(reservation)
         }
-        FirmwareNodes.reportSkippedRows(rows.count - reservations.count, table: "静态 IP 表")
+        FirmwareNodes.reportSkippedRows(rows.count - reservations.count, table: L10n.t("静态 IP 表", "Static IP table"))
         return reservations
     }
 

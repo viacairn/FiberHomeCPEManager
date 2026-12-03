@@ -57,6 +57,7 @@ public enum FHCodec {
         let der = try Data(contentsOf: path)
         let attributes = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPrivate] as CFDictionary
         var error: Unmanaged<CFError>?
+        defer { error?.release() }
         guard let key = SecKeyCreateWithData(der as CFData, attributes, &error),
               let plain = SecKeyCreateDecryptedData(key, .rsaEncryptionPKCS1, encrypted as CFData, &error) as Data?,
               let seed = String(data: plain, encoding: .utf8), seed.utf8.count == 5 else { throw CPEError.crypto }

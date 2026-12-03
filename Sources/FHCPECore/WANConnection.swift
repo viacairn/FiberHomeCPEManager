@@ -28,7 +28,7 @@ public struct WANConnectionRef: Sendable, Equatable, Hashable, Identifiable {
     public var ddnsRoot: String { root + "X_FH_DDNSConfiguration" }
 
     public var title: String {
-        let medium = device == 1 ? "5G" : "以太网"
+        let medium = device == 1 ? "5G" : L10n.t("以太网", "Ethernet")
         let mode = link == .ipoe ? "IPoE" : "PPPoE"
         let name = name.isEmpty ? "WAN\(device)" : name
         return "\(medium) · \(mode) · \(name)"
