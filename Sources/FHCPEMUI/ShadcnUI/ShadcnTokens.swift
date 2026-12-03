@@ -42,6 +42,18 @@ public enum ShadcnTokens {
         dark: hex(0x121215)
     )
 
+    /// Frosted elevated surface for capsule floating chrome when Liquid Glass is inactive.
+    public static let capsuleSurface = dynamic(
+        light: hex(0xFFFFFF, alpha: 0.92),
+        dark: hex(0x16161B, alpha: 0.92)
+    )
+
+    /// Subtle top/inner rim for capsule chrome (calibrated low in Dark Mode).
+    public static let capsuleHighlight = dynamic(
+        light: hex(0xFFFFFF, alpha: 0.72),
+        dark: hex(0xFFFFFF, alpha: 0.10)
+    )
+
     /// Hover tint for interactive rows and clickable cards.
     public static let cardHover = dynamic(
         light: hex(0xF4F4F5),

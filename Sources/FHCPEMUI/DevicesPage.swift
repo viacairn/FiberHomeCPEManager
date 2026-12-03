@@ -96,7 +96,7 @@ public struct DevicesPage: View {
     }
 
     private func searchField(summary: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
+        let shape = Capsule(style: .circular)
         return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
@@ -119,13 +119,13 @@ public struct DevicesPage: View {
             Text(summary)
                 .font(.system(size: 10, weight: .medium).monospacedDigit())
                 .foregroundStyle(ShadcnTokens.mutedForeground)
-                .padding(.horizontal, 5.5)
+                .padding(.horizontal, 6.5)
                 .padding(.vertical, 2)
-                .background(ShadcnTokens.muted, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .background(ShadcnTokens.muted, in: Capsule())
                 .fixedSize()
         }
-        .padding(.leading, 9)
-        .padding(.trailing, 6)
+        .padding(.leading, 11)
+        .padding(.trailing, 5)
         .frame(height: 30)
         .background(ShadcnTokens.inputBackground, in: shape)
         .overlay(
@@ -155,7 +155,8 @@ public struct DevicesPage: View {
             popoverWidth: 168,
             height: 30,
             arrowEdge: .bottom,
-            highlightActive: filter != .all
+            highlightActive: filter != .all,
+            pill: true
         )
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityLabel(L10n.t("接入类型筛选", "Filter by connection type"))

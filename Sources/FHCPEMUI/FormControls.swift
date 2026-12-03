@@ -56,10 +56,10 @@ struct PanelTextField: View {
     }
 }
 
-/// Primary button style backed by `ShadcnButtonStyle(.primary)` with high-contrast disabled state
-/// in both Light and Dark modes. Never applies `.buttonStyle` internally so `AXButton` stays intact.
+/// Primary capsule CTA button style backed by `ShadcnButtonStyle(.primary, pill: true)` with
+/// high-contrast disabled state in both Light and Dark modes.
 struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        ShadcnButtonStyle(.primary, size: .md, fullWidth: true).makeBody(configuration: configuration)
+        ShadcnButtonStyle(.primary, size: .md, fullWidth: true, pill: true).makeBody(configuration: configuration)
     }
 }

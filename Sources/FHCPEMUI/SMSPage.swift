@@ -102,7 +102,7 @@ public struct SMSPage: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 11, weight: .semibold))
                 }
-                .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm, pill: true))
                 .help(L10n.t("重新读取短信", "Reload messages"))
                 .accessibilityLabel(L10n.t("重新读取短信", "Reload messages"))
 
@@ -111,7 +111,7 @@ public struct SMSPage: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(ShadcnTokens.accentInk)
                 }
-                .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm, pill: true))
                 .help(L10n.t("新消息", "New message"))
                 .accessibilityLabel(L10n.t("新消息", "New message"))
             }
@@ -222,7 +222,7 @@ public struct SMSPage: View {
                     .font(.system(size: 11, weight: .medium))
             }
         }
-        .buttonStyle(ShadcnButtonStyle(.outline, size: .sm))
+        .buttonStyle(ShadcnButtonStyle(.outline, size: .sm, pill: true))
         .accessibilityLabel(L10n.t("返回短信会话列表", "Back to messages"))
     }
 
@@ -231,7 +231,7 @@ public struct SMSPage: View {
             Image(systemName: "arrow.clockwise")
                 .font(.system(size: 11, weight: .semibold))
         }
-        .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
+        .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm, pill: true))
         .help(L10n.t("同步最新短信", "Sync messages"))
         .accessibilityLabel(L10n.t("同步最新短信", "Sync messages"))
     }
@@ -325,7 +325,7 @@ public struct SMSPage: View {
         let placeholder = targetPhone.isEmpty
             ? L10n.t("输入短信内容…", "Write a message…")
             : L10n.t("发送给 \(targetPhone)…", "Message \(targetPhone)…")
-        let barShape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.card, style: .continuous)
+        let barShape = Capsule(style: .circular)
 
         return HStack(spacing: 6) {
             TextField(placeholder, text: textBinding)
@@ -349,11 +349,11 @@ public struct SMSPage: View {
                         .font(.system(size: 11, weight: .bold))
                 }
             }
-            .buttonStyle(ShadcnButtonStyle(.accent, size: .iconSm))
+            .buttonStyle(ShadcnButtonStyle(.accent, size: .iconSm, pill: true))
             .disabled(!canSend)
             .accessibilityLabel(L10n.t("发送短信", "Send SMS"))
         }
-        .padding(.leading, 10)
+        .padding(.leading, 13)
         .padding(.trailing, 5)
         .frame(height: 34)
         .background(ShadcnTokens.card, in: barShape)

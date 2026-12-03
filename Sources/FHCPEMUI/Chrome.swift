@@ -40,7 +40,7 @@ public struct SubpageBar: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                 }
-                .buttonStyle(ShadcnButtonStyle(.outline, size: .sm))
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .sm, pill: true))
                 .accessibilityLabel(L10n.t("返回上一级", "Go back"))
 
                 Spacer(minLength: 0)
@@ -50,7 +50,7 @@ public struct SubpageBar: View {
                         Image(systemName: symbol)
                             .font(.system(size: 11.5, weight: .semibold))
                     }
-                    .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
+                    .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm, pill: true))
                     .accessibilityLabel(actionLabel ?? title)
                 }
             }
@@ -65,7 +65,8 @@ public struct SubpageBar: View {
 
 // MARK: - Bottom tab bar
 
-/// Shadcn floating dock tab bar (`10pt` radius, `card` fill, crisp `1pt` border, subtle shadow).
+/// Floating capsule dock tab bar: uses native macOS 26 Liquid Glass when available and
+/// falls back to a calibrated Zinc frosted capsule with crisp border and soft elevation.
 public struct BottomGlassTabBar: View {
     public struct Item: Identifiable {
         public let id: Int
@@ -81,31 +82,47 @@ public struct BottomGlassTabBar: View {
     public let deviceCount: Int?
     public let unread: Int?
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.fhcpemGlassEnabled) private var glassEnabled
+
     public init(items: [Item], selection: Binding<Int>, deviceCount: Int?, unread: Int?) {
         self.items = items; self._selection = selection
         self.deviceCount = deviceCount; self.unread = unread
     }
 
     public var body: some View {
-        let dockShape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.card, style: .continuous)
         HStack(spacing: 3) {
             ForEach(items) { item in
                 tab(item)
             }
         }
         .padding(4)
-        .background(ShadcnTokens.card, in: dockShape)
-        .overlay(dockShape.strokeBorder(ShadcnTokens.border, lineWidth: 1))
-        .shadow(color: ShadcnTokens.shadow, radius: 5, x: 0, y: 2)
-        .contentShape(dockShape)
+        .background { dockBackground }
+        .contentShape(Capsule(style: .circular))
         .padding(.horizontal, Theme.contentPadding)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.t("页面导航", "Page navigation"))
     }
 
+    @ViewBuilder private var dockBackground: some View {
+        let capsule = Capsule(style: .circular)
+        if #available(macOS 26.0, *), glassEnabled, !reduceTransparency {
+            GlassEffectContainer(spacing: 8) {
+                Color.clear.glassEffect(.regular, in: .capsule)
+            }
+            .overlay(capsule.inset(by: 0.5).strokeBorder(ShadcnTokens.capsuleHighlight, lineWidth: 0.75))
+            .shadow(color: ShadcnTokens.shadow, radius: 7, x: 0, y: 3)
+        } else {
+            capsule
+                .fill(ShadcnTokens.capsuleSurface)
+                .overlay(capsule.inset(by: 0.5).strokeBorder(ShadcnTokens.capsuleHighlight, lineWidth: 0.75))
+                .overlay(capsule.strokeBorder(ShadcnTokens.border, lineWidth: 1))
+                .shadow(color: ShadcnTokens.shadow, radius: 7, x: 0, y: 3)
+        }
+    }
+
     private func tab(_ item: Item) -> some View {
         let selected = item.id == selection
-        let pillShape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.chip, style: .continuous)
         return Button {
             selection = item.id
         } label: {
@@ -139,17 +156,28 @@ public struct BottomGlassTabBar: View {
             .frame(height: Theme.tabBarHeight - 8)
             .background {
                 if selected {
-                    pillShape
-                        .fill(ShadcnTokens.accentFill)
-                        .overlay(pillShape.strokeBorder(ShadcnTokens.accentBorder, lineWidth: 0.75))
+                    selectedTabBackground
                 }
             }
-            .contentShape(pillShape)
+            .contentShape(Capsule(style: .circular))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.title)
         .accessibilityValue(selected ? L10n.t("已选中", "Selected") : "")
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+
+    @ViewBuilder private var selectedTabBackground: some View {
+        let capsule = Capsule(style: .circular)
+        if #available(macOS 26.0, *), glassEnabled, !reduceTransparency {
+            capsule
+                .fill(.clear)
+                .glassEffect(.regular.interactive().tint(ShadcnTokens.accent.opacity(0.16)), in: .capsule)
+        } else {
+            capsule
+                .fill(ShadcnTokens.accentFill)
+                .overlay(capsule.strokeBorder(ShadcnTokens.accentBorder, lineWidth: 0.75))
+        }
     }
 
     private func badge(for item: Item) -> (count: Int, highlight: Bool)? {

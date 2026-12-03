@@ -194,18 +194,20 @@ public struct ShadcnTabs<ID: Hashable>: View {
     public let items: [Item]
     @Binding public var selection: ID
     public var height: CGFloat
+    public var pill: Bool
 
     @Environment(\.isEnabled) private var enabled
 
-    public init(items: [Item], selection: Binding<ID>, height: CGFloat = 28) {
+    public init(items: [Item], selection: Binding<ID>, height: CGFloat = 28, pill: Bool = false) {
         self.items = items
         self._selection = selection
         self.height = height
+        self.pill = pill
     }
 
     public var body: some View {
-        let track = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        let pill = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.chip, style: .continuous)
+        let track = RoundedRectangle(cornerRadius: pill ? height / 2 : 8, style: pill ? .circular : .continuous)
+        let activeShape = RoundedRectangle(cornerRadius: pill ? max(4, (height - 6) / 2) : ShadcnTokens.Radius.chip, style: pill ? .circular : .continuous)
         HStack(spacing: 2) {
             ForEach(items) { item in
                 let selected = item.id == selection
@@ -224,13 +226,13 @@ public struct ShadcnTabs<ID: Hashable>: View {
                         .frame(height: height - 6)
                         .background {
                             if selected {
-                                pill
+                                activeShape
                                     .fill(ShadcnTokens.card)
-                                    .overlay(pill.strokeBorder(ShadcnTokens.border, lineWidth: 0.75))
+                                    .overlay(activeShape.strokeBorder(ShadcnTokens.border, lineWidth: 0.75))
                                     .shadow(color: ShadcnTokens.shadow, radius: 2, x: 0, y: 1)
                             }
                         }
-                        .contentShape(pill)
+                        .contentShape(activeShape)
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
@@ -272,6 +274,7 @@ public struct ShadcnSelect<ID: Hashable>: View {
     public var height: CGFloat
     public var arrowEdge: Edge
     public var highlightActive: Bool
+    public var pill: Bool
     public var onSelect: ((ID) -> Void)?
 
     @State private var open = false
@@ -286,6 +289,7 @@ public struct ShadcnSelect<ID: Hashable>: View {
                 height: CGFloat = 28,
                 arrowEdge: Edge = .bottom,
                 highlightActive: Bool = false,
+                pill: Bool = false,
                 onSelect: ((ID) -> Void)? = nil) {
         self.options = options
         self._selection = selection
@@ -296,6 +300,7 @@ public struct ShadcnSelect<ID: Hashable>: View {
         self.height = height
         self.arrowEdge = arrowEdge
         self.highlightActive = highlightActive
+        self.pill = pill
         self.onSelect = onSelect
     }
 
@@ -304,7 +309,7 @@ public struct ShadcnSelect<ID: Hashable>: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: pill ? height / 2 : ShadcnTokens.Radius.control, style: pill ? .circular : .continuous)
         Button {
             guard enabled, !options.isEmpty else { return }
             open.toggle()
@@ -435,7 +440,7 @@ public struct LanguageSwitcher: View {
                 let prefs = Preferences()
                 prefs.language = next
             }
-        ), height: compact ? 24 : 28)
+        ), height: compact ? 24 : 28, pill: true)
         .onReceive(NotificationCenter.default.publisher(for: .appLanguageDidChange).receive(on: RunLoop.main)) { _ in
             selected = L10n.current
         }

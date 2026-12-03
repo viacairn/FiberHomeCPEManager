@@ -79,17 +79,21 @@ public struct ShadcnButtonStyle: ButtonStyle {
     public let variant: ShadcnButtonVariant
     public let size: ShadcnButtonSize
     public let fullWidth: Bool
+    public let pill: Bool
 
     public init(_ variant: ShadcnButtonVariant = .primary,
                 size: ShadcnButtonSize = .md,
-                fullWidth: Bool = false) {
+                fullWidth: Bool = false,
+                pill: Bool = false) {
         self.variant = variant
         self.size = size
         self.fullWidth = fullWidth
+        self.pill = pill
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        ShadcnButtonBody(configuration: configuration, variant: variant, size: size, fullWidth: fullWidth)
+        ShadcnButtonBody(configuration: configuration, variant: variant, size: size,
+                         fullWidth: fullWidth, pill: pill)
     }
 
     private struct ShadcnButtonBody: View {
@@ -97,13 +101,17 @@ public struct ShadcnButtonStyle: ButtonStyle {
         let variant: ShadcnButtonVariant
         let size: ShadcnButtonSize
         let fullWidth: Bool
+        let pill: Bool
 
         @Environment(\.isEnabled) private var enabled
         @State private var hovering = false
 
         private var pressed: Bool { configuration.isPressed }
         private var shape: RoundedRectangle {
-            RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
+            RoundedRectangle(
+                cornerRadius: pill ? height / 2 : ShadcnTokens.Radius.control,
+                style: pill ? .circular : .continuous
+            )
         }
 
         private var height: CGFloat {

@@ -325,7 +325,7 @@ public struct OverviewPage: View {
                             .font(.system(size: 8, weight: .semibold))
                     }
                 }
-                .buttonStyle(ShadcnButtonStyle(.outline, size: .xs))
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .xs, pill: true))
                 .help(L10n.t("基站与小区、载波聚合与锁定配置", "Base stations, carrier aggregation, and radio locks"))
                 .accessibilityLabel(L10n.t("更多蜂窝详情", "More cellular details"))
             }
