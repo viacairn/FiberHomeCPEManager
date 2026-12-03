@@ -38,9 +38,10 @@ struct LoginPasswordTests {
 
     private func withPasswordField(password: Binding<String>,
                                    revealed: Bool = false,
+                                   language: AppLanguage = .zhHans,
                                    onConnect: @escaping () -> Void = {},
                                    _ run: (NSTextField, NSTextView) throws -> Void) throws {
-        try L10n.withLanguage(.zhHans) {
+        try L10n.withLanguage(language) {
             _ = NSApplication.shared
             let host: NSView
             if revealed {
@@ -119,6 +120,20 @@ struct LoginPasswordTests {
                               onConnect: { connections += 1 }) { field, _ in
             field.sendAction(field.action, to: field.target)
             #expect(connections == 0)
+        }
+    }
+
+    @Test func passwordFieldUsesLocalizedPlaceholderInBothLanguages() throws {
+        let cases: [(AppLanguage, String)] = [
+            (.zhHans, "请输入管理员密码"),
+            (.en, "Enter admin password")
+        ]
+        for (language, expectedPlaceholder) in cases {
+            var password = ""
+            try withPasswordField(password: Binding(get: { password }, set: { password = $0 }),
+                                  language: language) { field, _ in
+                #expect(field.placeholderString == expectedPlaceholder)
+            }
         }
     }
 }

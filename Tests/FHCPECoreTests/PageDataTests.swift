@@ -12,7 +12,14 @@ struct PageDataTests {
         #expect(data.snapshot?.temperature == nil)
         #expect(data.radio == RadioReading())
         #expect(!data.isNR)
-        #expect(data.model == "待连接")
+        L10n.withLanguage(.zhHans) {
+            #expect(data.model == "待连接")
+            #expect(data.statusText == "未连接")
+        }
+        L10n.withLanguage(.en) {
+            #expect(data.model == "Not Connected")
+            #expect(data.statusText == "Disconnected")
+        }
         #expect(data.network == "—")
         #expect(data.uplink == .unknown)
         #expect(data.signalBars == nil)
@@ -30,7 +37,14 @@ struct PageDataTests {
         #expect(data.snapshot == nil)
         #expect(data.radio == RadioReading())
         #expect(!data.isNR)
-        #expect(data.model == "待连接")
+        L10n.withLanguage(.zhHans) {
+            #expect(data.model == "待连接")
+            #expect(data.statusText == "连接待确认")
+        }
+        L10n.withLanguage(.en) {
+            #expect(data.model == "Not Connected")
+            #expect(data.statusText == "Reconnecting")
+        }
         #expect(data.uplink == .unknown)
         #expect(!data.uplinkAvailable)
         #expect(!data.cellularConnected)
@@ -53,7 +67,12 @@ struct PageDataTests {
 
         #expect(data.snapshot == nil)
         #expect(data.radio.plmn == nil)
-        #expect(data.model == "待连接")
+        L10n.withLanguage(.zhHans) {
+            #expect(data.model == "待连接")
+        }
+        L10n.withLanguage(.en) {
+            #expect(data.model == "Not Connected")
+        }
     }
 
     @Test func markingAnExistingReadingStaleHidesItImmediately() {
@@ -77,6 +96,12 @@ struct PageDataTests {
 
         #expect(data.isLive)
         #expect(data.model == "LG6851F")
+        L10n.withLanguage(.zhHans) {
+            #expect(data.statusText == "已连接")
+        }
+        L10n.withLanguage(.en) {
+            #expect(data.statusText == "Connected")
+        }
         #expect(data.radio.plmn == "46001")
         #expect(data.isNR)
         #expect(data.snapshot?.temperature == "48")
