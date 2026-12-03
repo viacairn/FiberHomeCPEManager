@@ -16,11 +16,30 @@ import zlib
 
 HOME_PREFIX = "/" + "Users/"
 PERSONAL_HOME = re.compile(re.escape(HOME_PREFIX) + r"(?!example/|developer/|USERNAME/|<)[A-Za-z0-9_.-]+/")
-CREDENTIAL = re.compile(r"\bCPE_PASS\s*=\s*(['\"])([^'\"\n]*)\1")
-PLACEHOLDERS = {"", "…", "...", "example-password", "your-password", "change-me"}
+CREDENTIAL = re.compile(r"\bCPE_PASS\s*=\s*(?:(['\"])([^'\"\n]*)\1|([^\s'\"`#;]+))")
+PLACEHOLDERS = {"", "…", "...", "example-password", "your-password", "change-me", "<password>", "<your-password>"}
+
 
 def is_local_api_path(path):
     return tuple(part.lower() for part in Path(path).parts[:2]) == ("docs", "protocol")
+
+
+def is_allowed_ignored_path(path):
+    p = Path(path)
+    if path == ".gitignore" or p.name == ".DS_Store" or "__pycache__" in p.parts:
+        return True
+    if p.suffix.lower() in {".pyc", ".pyo", ".pyd"}:
+        return True
+    return bool(p.parts) and p.parts[0] in {".build", "build", "render", ".swiftpm", ".worktrees"}
+
+
+def _is_literal_credential(value):
+    stripped = value.strip()
+    if stripped.lower() in PLACEHOLDERS or "$" in stripped:
+        return False
+    if stripped.startswith("<") and stripped.endswith(">"):
+        return False
+    return True
 
 
 def text_findings(data, plan=None):
@@ -33,7 +52,10 @@ def text_findings(data, plan=None):
     result = []
     if PERSONAL_HOME.search(text):
         result.append("personal-home-path")
-    if any(m[2] not in PLACEHOLDERS and "$" not in m[2] for m in CREDENTIAL.finditer(text)):
+    if any(
+        _is_literal_credential(m.group(2) if m.group(1) is not None else m.group(3))
+        for m in CREDENTIAL.finditer(text)
+    ):
         result.append("literal-test-credential")
     if plan:
         for item in plan.get("confirmed_exact_replacements", []):
@@ -68,13 +90,24 @@ def embedded_text(data):
             if kind == b"tEXt":
                 yield body.replace(b"\0", b"\n")
             elif kind == b"zTXt":
-                _, compressed = body.split(b"\0", 1)
-                yield zlib.decompress(compressed[1:])
+                _, rest = body.split(b"\0", 1)
+                if not rest or rest[0] != 0:
+                    raise ValueError("unsupported zTXt compression method")
+                yield zlib.decompress(rest[1:])
             elif kind == b"iTXt":
                 _, rest = body.split(b"\0", 1)
-                flag, method = rest[:2]
+                if len(rest) < 2:
+                    raise ValueError("truncated iTXt header")
+                flag, method = rest[0], rest[1]
                 _, _, text = rest[2:].split(b"\0", 2)
-                yield zlib.decompress(text) if flag == 1 and method == 0 else text
+                if flag == 1:
+                    if method != 0:
+                        raise ValueError("unsupported iTXt compression method")
+                    yield zlib.decompress(text)
+                elif flag == 0:
+                    yield text
+                else:
+                    raise ValueError("invalid iTXt compression flag")
         except (ValueError, zlib.error):
             # A malformed metadata chunk cannot be declared clean.
             yield b"privacy-invalid-image-metadata"
@@ -116,19 +149,16 @@ def git(root, *args):
                           capture_output=True).stdout
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--history", action="store_true")
-    parser.add_argument("--private-plan", type=Path, help="External private audit plan; never commit this file")
-    args = parser.parse_args()
-    root = Path(__file__).resolve().parents[1]
-    plan = json.loads(args.private_plan.read_text()) if args.private_plan else None
+def scan_workspace(root, plan=None):
     findings = []
     tracked = set(git(root, "ls-files", "-z").decode().split("\0")) - {""}
     working = set(git(root, "ls-files", "-co", "--exclude-standard", "-z").decode().split("\0")) - {""}
     for name in sorted(working):
         path = root / name
-        if not path.is_file() or path.is_symlink():
+        if path.is_symlink():
+            findings.append((name, "unexpected-source-symlink"))
+            continue
+        if not path.is_file():
             continue
         for kind in path_findings(name):
             # .gitignore may exist locally, but may never be in the index.
@@ -138,7 +168,7 @@ def main():
             findings.append((name, kind))
     ignored = set(git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").decode().split("\0")) - {""}
     for name in sorted(ignored):
-        if name == ".gitignore" or "__pycache__" in Path(name).parts or Path(name).parts[0] in {".build", "build", "render", ".swiftpm"}:
+        if is_allowed_ignored_path(name):
             continue
         path = root / name
         if is_local_api_path(name) and path.suffix.lower() == ".md":
@@ -148,6 +178,17 @@ def main():
             continue
         if path.is_file():
             findings.append((name, "ignored-file-outside-build-roots"))
+    return working, findings
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--history", action="store_true")
+    parser.add_argument("--private-plan", type=Path, help="External private audit plan; never commit this file")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    plan = json.loads(args.private_plan.read_text()) if args.private_plan else None
+    working, findings = scan_workspace(root, plan)
     objects_checked = 0
     if args.history:
         inventory = git(root, "cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype)")

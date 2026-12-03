@@ -7,7 +7,129 @@ import FHCPECore
 ///     CPE_PASS=… swift run FiberHomeCPEManagerProbe Path.One Path.Two
 @main
 struct Probe {
+    private enum Command {
+        case sessionAudit(waitForBrowser: Bool)
+        case dhcpWriteAudit
+        case keepAlive(Double)
+        case networkAudit
+        case fanAudit
+        case portAddTest
+        case ddnsAddTest
+        case mobileTest
+        case smsList
+        case smsSend(number: String, body: String)
+        case uplink(UplinkTarget)
+        case set(path: String, value: String)
+        case probe([String])
+    }
+
+    private static func parseCommand(_ arguments: [String]) -> Command {
+        guard let first = arguments.first else {
+            return .probe(Candidates.all)
+        }
+        switch first {
+        case "--session-audit":
+            let extras = Array(arguments.dropFirst())
+            for arg in extras where arg != "--session-audit-wait" {
+                print("unrecognized flag or argument: \(arg)")
+                exit(2)
+            }
+            return .sessionAudit(waitForBrowser: extras.contains("--session-audit-wait"))
+        case "--dhcp-write-audit":
+            if arguments.count > 1 {
+                print("unexpected argument for --dhcp-write-audit: \(arguments[1])")
+                exit(2)
+            }
+            return .dhcpWriteAudit
+        case "--keepalive-audit":
+            if arguments.count > 2 {
+                print("unexpected argument for --keepalive-audit: \(arguments[2])")
+                exit(2)
+            }
+            if let raw = arguments.dropFirst().first {
+                if raw.hasPrefix("--") {
+                    print("unrecognized flag: \(raw)")
+                    exit(2)
+                }
+                guard let seconds = Double(raw), seconds.isFinite, seconds > 0 else {
+                    print("audit duration must be a positive number of seconds")
+                    exit(1)
+                }
+                return .keepAlive(seconds)
+            }
+            return .keepAlive(360)
+        case "--network-audit":
+            if arguments.count > 1 {
+                print("unexpected argument for --network-audit: \(arguments[1])")
+                exit(2)
+            }
+            return .networkAudit
+        case "--fan-audit":
+            if arguments.count > 1 {
+                print("unexpected argument for --fan-audit: \(arguments[1])")
+                exit(2)
+            }
+            return .fanAudit
+        case "--port-add-test":
+            if arguments.count > 1 {
+                print("unexpected argument for --port-add-test: \(arguments[1])")
+                exit(2)
+            }
+            return .portAddTest
+        case "--ddns-add-test":
+            if arguments.count > 1 {
+                print("unexpected argument for --ddns-add-test: \(arguments[1])")
+                exit(2)
+            }
+            return .ddnsAddTest
+        case "--mobile-test":
+            if arguments.count > 1 {
+                print("unexpected argument for --mobile-test: \(arguments[1])")
+                exit(2)
+            }
+            return .mobileTest
+        case "--sms-list":
+            if arguments.count > 1 {
+                print("unexpected argument for --sms-list: \(arguments[1])")
+                exit(2)
+            }
+            return .smsList
+        case "--sms-send":
+            guard arguments.count == 3 else {
+                print("usage: --sms-send NUMBER BODY")
+                exit(2)
+            }
+            return .smsSend(number: arguments[1], body: arguments[2])
+        case "--uplink":
+            guard arguments.count == 2 else {
+                print("usage: --uplink <mode>")
+                exit(2)
+            }
+            let name = arguments[1]
+            guard let target = UplinkTarget(rawValue: name) else {
+                print("unknown mode: \(name); use \(UplinkTarget.allCases.map(\.rawValue))")
+                exit(1)
+            }
+            return .uplink(target)
+        case "--set":
+            guard arguments.count == 3 else {
+                print("usage: --set PATH VALUE")
+                exit(2)
+            }
+            return .set(path: arguments[1], value: arguments[2])
+        default:
+            if let unknownFlag = arguments.first(where: { $0.hasPrefix("--") }) {
+                print("unrecognized flag: \(unknownFlag)")
+                exit(2)
+            }
+            return .probe(arguments)
+        }
+    }
+
     static func main() async {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        let command = parseCommand(arguments)
+
         let env = ProcessInfo.processInfo.environment
         let host = env["CPE_HOST"] ?? "192.168.8.1"
         let user = env["CPE_USER"] ?? "admin"
@@ -21,135 +143,99 @@ struct Probe {
             exit(1)
         }
 
-        if CommandLine.arguments.contains("--session-audit") {
-            await auditSessions(address: address, username: user, password: password)
-            return
-        }
-        if CommandLine.arguments.contains("--dhcp-write-audit") {
+        switch command {
+        case .sessionAudit(let waitForBrowser):
+            let ok = await auditSessions(address: address, username: user, password: password,
+                                         waitForBrowser: waitForBrowser)
+            exit(ok ? 0 : 1)
+        case .dhcpWriteAudit:
             let ok = await auditDHCP(address: address, username: user, password: password)
             exit(ok ? 0 : 1)
+        default:
+            break
         }
+
         let session = DeviceSession(address: address)
         do {
             _ = try await session.connect(username: user, password: password)
         } catch {
             print("login failed: \(error)")
+            await session.close()
             exit(1)
         }
 
-        let arguments = Array(CommandLine.arguments.dropFirst())
-
-        if arguments.first == "--keepalive-audit" {
-            let seconds = arguments.dropFirst().first.flatMap(Double.init) ?? 360
-            guard seconds.isFinite, seconds > 0 else {
-                print("audit duration must be a positive number of seconds")
-                await session.close()
-                exit(1)
-            }
-            let ok = await auditKeepAlive(session, seconds: seconds)
-            await session.close()
-            exit(ok ? 0 : 1)
-        }
-
-        if arguments.first == "--network-audit" {
-            let ok = await auditNetwork(session)
-            await session.close()
-            exit(ok ? 0 : 1)
-        }
-        if arguments.first == "--fan-audit" {
-            let ok = await auditFan(session)
-            await session.close()
-            exit(ok ? 0 : 1)
-        }
-        if arguments.first == "--port-add-test" {
-            await portAddTest(session)
-            await session.close()
-            exit(0)
-        }
-        if arguments.first == "--ddns-add-test" {
-            await ddnsAddTest(session)
-            await session.close()
-            exit(0)
-        }
-        if arguments.first == "--mobile-test" {
-            await mobileTest(session)
-            await session.close()
-            exit(0)
-        }
-
-        // `--sms-list` prints conversations; `--sms-send NUMBER BODY` sends one message and
-        // re-lists after a short wait, which is how outbound + inbox sync are verified
-        // without driving the UI.
-        if arguments.first == "--sms-list" {
-            await printThreads(session)
-            await session.close()
-            exit(0)
-        }
-        if arguments.first == "--sms-send", arguments.count >= 3 {
-            let number = arguments[1], body = arguments[2]
+        let ok: Bool
+        switch command {
+        case .sessionAudit, .dhcpWriteAudit:
+            ok = true
+        case .keepAlive(let seconds):
+            ok = await auditKeepAlive(session, seconds: seconds)
+        case .networkAudit:
+            ok = await auditNetwork(session)
+        case .fanAudit:
+            ok = await auditFan(session)
+        case .portAddTest:
+            ok = await portAddTest(session)
+        case .ddnsAddTest:
+            ok = await ddnsAddTest(session)
+        case .mobileTest:
+            ok = await mobileTest(session)
+        case .smsList:
+            ok = await printThreads(session)
+        case .smsSend(let number, let body):
+            var sent = false
             do {
-                _ = try await session.sendSMS(to: number, body: body)
-                print("send result: success")
+                sent = try await session.sendSMS(to: number, body: body)
+                print("send result: \(sent ? "success" : "rejected")")
             } catch {
                 print("send result: failure \(error)")
             }
             try? await Task.sleep(for: .seconds(2))
-            await printThreads(session)
-            await session.close()
-            exit(0)
-        }
-
-        // `--uplink <mode>` runs the production switch path end to end.
-        if let index = arguments.firstIndex(of: "--uplink"), arguments.count > index + 1 {
-            let name = arguments[index + 1]
-            guard let target = UplinkTarget(rawValue: name) else {
-                print("unknown mode: \(name); use \(UplinkTarget.allCases.map(\.rawValue))")
-                exit(1)
-            }
+            let listed = await printThreads(session)
+            ok = sent && listed
+        case .uplink(let target):
+            var switched = false
             do {
                 let applied = try await session.setUplink(target)
                 print("setUplink(\(target.rawValue)) -> \(applied)")
+                switched = applied
             } catch {
                 print("switch failed: \(error)")
             }
             if let settings = try? await session.readSettings() {
                 print("readback: device=\(settings.currentWANDevice) aggregation=\(settings.aggregationEnabled) active=\(settings.activeUplink.rawValue)")
             }
-            await session.close()
-            exit(0)
-        }
-
-        // `--set path value` writes one node and reads it back; used to verify a write path
-        // before wiring it into the UI.
-        if let setIndex = arguments.firstIndex(of: "--set"), arguments.count > setIndex + 2 {
-            let path = arguments[setIndex + 1]
-            let value = arguments[setIndex + 2]
+            ok = switched
+        case .set(let path, let value):
             do {
                 let reply = try await session.writeProbe(path, value: value)
                 print("raw reply: \(reply)")
+                ok = true
             } catch {
                 print("write failed: \(error)")
+                ok = false
             }
-            await session.close()
-            exit(0)
-        }
-        let paths = arguments.isEmpty ? Candidates.all : arguments
-        var fields: [String: String] = [:]
-        for (index, path) in paths.enumerated() {
-            fields["p\(index)"] = path
-        }
-        do {
-            let value = try await session.probe(fields)
+        case .probe(let paths):
+            var fields: [String: String] = [:]
             for (index, path) in paths.enumerated() {
-                let text = value["p\(index)"].text
-                if let text, !text.isEmpty {
-                    print("\(path) = \(text)")
-                }
+                fields["p\(index)"] = path
             }
-        } catch {
-            print("read failed: \(error)")
+            do {
+                let value = try await session.probe(fields)
+                for (index, path) in paths.enumerated() {
+                    let text = value["p\(index)"].text
+                    if let text, !text.isEmpty {
+                        print("\(path) = \(text)")
+                    }
+                }
+                ok = true
+            } catch {
+                print("read failed: \(error)")
+                ok = false
+            }
         }
         await session.close()
+        exit(ok ? 0 : 1)
     }
 
     /// Exercises the production session without UI activity or automatic re-login.
@@ -189,15 +275,17 @@ struct Probe {
 
     /// Explicit development diagnostic. Uses two independent in-memory cookie jars,
     /// reads only, and prints no credentials, cookies, tokens, or message contents.
-    static func auditSessions(address: DeviceAddress, username: String, password: String) async {
+    static func auditSessions(address: DeviceAddress, username: String, password: String,
+                              waitForBrowser: Bool = false) async -> Bool {
         let first = LocalTransport(address: address), second = LocalTransport(address: address)
+        var ok = true
         do {
             try await LG6851Adapter(rpc: first).login(username: username, password: password)
             _ = try await first.call("get_sms_data", data: .null, publicAccess: false)
             print("entry A: login and SMS read succeeded")
             try await LG6851Adapter(rpc: second).login(username: username, password: password)
             print("entry B: login succeeded")
-            if CommandLine.arguments.contains("--session-audit-wait") {
+            if waitForBrowser {
                 print("ready for browser login")
                 _ = readLine()
             }
@@ -210,8 +298,12 @@ struct Probe {
                     print("entry A after B / \(method): \(error)")
                 }
             }
-        } catch { print("session audit failed: \(error)") }
+        } catch {
+            ok = false
+            print("session audit failed: \(error)")
+        }
         await first.close(); await second.close()
+        return ok
     }
 
     /// Uses an unused locally administered MAC and two unoccupied pool addresses. No
@@ -266,9 +358,16 @@ struct Probe {
             }
             ownedMAC = mac; testIPs = Set(free)
             print("DHCP table read: confirmed")
-            _ = try await service.reserve(mac: mac, ip: free[0])
+            let created = try await service.reserve(mac: mac, ip: free[0])
+            guard created.contains(where: { $0.mac == mac && $0.ip == free[0] }) else {
+                throw CPEError.uncertain
+            }
             print("DHCP create and independent read-back: confirmed")
-            _ = try await service.reserve(mac: mac, ip: free[1])
+            let edited = try await service.reserve(mac: mac, ip: free[1])
+            guard edited.contains(where: { $0.mac == mac && $0.ip == free[1] }),
+                  !edited.contains(where: { $0.mac == mac && $0.ip == free[0] }) else {
+                throw CPEError.uncertain
+            }
             print("DHCP edit and independent read-back: confirmed")
         } catch {
             ok = false
@@ -328,6 +427,8 @@ struct Probe {
         do {
             for mode in FanMode.allCases {
                 guard try await session.setFanMode(mode) else { throw CPEError.uncertain }
+                let readback = try await session.readSettings()
+                guard readback.fan == mode else { throw CPEError.uncertain }
                 print("fan mode \(mode.rawValue): confirmed")
             }
         } catch {
@@ -336,6 +437,8 @@ struct Probe {
         }
         do {
             guard try await session.setFanMode(initial) else { throw CPEError.uncertain }
+            let readback = try await session.readSettings()
+            guard readback.fan == initial else { throw CPEError.uncertain }
             print("fan restored to initial mode \(initial.rawValue)")
         } catch {
             print("fan restoration FAILED: \(error.localizedDescription)")
@@ -346,10 +449,10 @@ struct Probe {
 
     /// Adds one disabled mapping, reads it back, then deletes it. Used only by explicit
     /// manual verification; never part of the normal test suite.
-    static func portAddTest(_ session: DeviceSession) async {
+    static func portAddTest(_ session: DeviceSession) async -> Bool {
         do {
             let mobile = try await session.readMobileNetwork()
-            guard let wan = mobile.cellularWAN else { print("no cellular WAN"); return }
+            guard let wan = mobile.cellularWAN else { print("no cellular WAN"); return false }
             let input = PortMappingInput(wan: wan, localIP: "198.51.100.23",
                                          internalPort: 59999, internalEnd: 59999,
                                          externalPort: 59999, externalEnd: 59999,
@@ -362,15 +465,21 @@ struct Probe {
             print("added port mapping: \(entry.id) \(entry.localIP) \(entry.internalRange)")
             _ = try await session.deletePortMapping(entry)
             print("deleted port mapping: \(entry.id)")
-            print("remaining: \(try await session.readPortMappings().count)")
+            let remaining = try await session.readPortMappings()
+            guard !remaining.contains(where: { $0.id == entry.id }) else {
+                throw CPEError.uncertain
+            }
+            print("remaining: \(remaining.count)")
+            return true
         } catch {
             print("port add test failed: \(error)")
+            return false
         }
     }
 
     /// Re-writes the current airplane/data values (no state change), toggles the external
     /// antenna off and back on, and reads the state after each step.
-    static func mobileTest(_ session: DeviceSession) async {
+    static func mobileTest(_ session: DeviceSession) async -> Bool {
         do {
             let before = try await session.readMobileNetwork()
             print("before: airplane=\(before.airplaneMode) data=\(before.cellularDataEnabled) "
@@ -382,20 +491,24 @@ struct Probe {
             let type = before.antennaType ?? .automatic
             let toggled = try await session.setAntenna(enabled: !before.antennaEnabled, type: type)
             print("antenna toggled: \(toggled.antennaEnabled)")
+            guard toggled.antennaEnabled == !before.antennaEnabled else { throw CPEError.uncertain }
             _ = try await session.setAntenna(enabled: before.antennaEnabled, type: type)
             let after = try await session.readMobileNetwork()
             print("after: airplane=\(after.airplaneMode) data=\(after.cellularDataEnabled) "
                 + "antenna=\(after.antennaEnabled) type=\(after.antennaType?.title ?? "-")")
+            guard after.antennaEnabled == before.antennaEnabled else { throw CPEError.uncertain }
+            return true
         } catch {
             print("mobile test failed: \(error)")
+            return false
         }
     }
 
     /// Adds one disabled DDNS entry, reads it back, then deletes it.
-    static func ddnsAddTest(_ session: DeviceSession) async {
+    static func ddnsAddTest(_ session: DeviceSession) async -> Bool {
         do {
             let mobile = try await session.readMobileNetwork()
-            guard let wan = mobile.cellularWAN else { print("no cellular WAN"); return }
+            guard let wan = mobile.cellularWAN else { print("no cellular WAN"); return false }
             let input = DDNSInput(wan: wan, provider: "dyndns", hostname: "fhcpem-test.invalid",
                                   username: "fhcpem", password: "test-only", enabled: false)
             let previousIDs = Set(try await session.readDDNS().map(\.id))
@@ -406,21 +519,29 @@ struct Probe {
             print("added ddns: \(entry.id) \(entry.hostname) enabled=\(entry.enabled)")
             _ = try await session.deleteDDNS(entry)
             print("deleted ddns: \(entry.id)")
-            print("remaining: \(try await session.readDDNS().count)")
+            let remaining = try await session.readDDNS()
+            guard !remaining.contains(where: { $0.id == entry.id }) else {
+                throw CPEError.uncertain
+            }
+            print("remaining: \(remaining.count)")
+            return true
         } catch {
             print("ddns add test failed: \(error)")
+            return false
         }
     }
 }
 
-private func printThreads(_ session: DeviceSession) async {
+private func printThreads(_ session: DeviceSession) async -> Bool {
     do {
         let threads = try await session.threads()
         let messages = threads.reduce(0) { $0 + $1.messages.count }
         let unread = threads.reduce(0) { $0 + $1.unreadCount }
         print("threads: \(threads.count), messages: \(messages), unread: \(unread)")
+        return true
     } catch {
         print("sms read failed: \(error)")
+        return false
     }
 }
 

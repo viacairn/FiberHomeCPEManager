@@ -64,8 +64,8 @@ def check_files(root, names, plan):
 
 
 def audit_app(app, plan, architectures):
-    forbidden_names = {".git", ".gitignore", ".DS_Store", "Tests", "UIRender", "FiberHomeCPEManagerProbe"}
-    forbidden_suffixes = {".swift", ".swiftmodule", ".swiftdoc", ".py", ".pyc", ".sh", ".log", ".dSYM"}
+    forbidden_names = {".git", ".gitignore", ".ds_store", "tests", "uirender", "fiberhomecpemanagerprobe"}
+    forbidden_suffixes = {".swift", ".swiftmodule", ".swiftdoc", ".py", ".pyc", ".sh", ".log", ".dsym"}
     files = 0
     protocol_hash = hashlib.sha256((ROOT / "Sources/FHCPECore/Resources/firmware-protocol.der").read_bytes()).digest()
     for path in app.rglob("*"):
@@ -73,30 +73,58 @@ def audit_app(app, plan, architectures):
             raise RuntimeError("Unexpected symlink inside application bundle")
         if not path.is_file():
             continue
-        name = path.relative_to(app).as_posix()
-        if forbidden_names.intersection(path.relative_to(app).parts) or path.suffix in forbidden_suffixes:
+        rel = path.relative_to(app)
+        name = rel.as_posix()
+        if (forbidden_names.intersection(p.lower() for p in rel.parts)
+                or path.suffix.lower() in forbidden_suffixes
+                or any(p.lower().endswith(".dsym") for p in rel.parts)):
             raise RuntimeError("Development file found in application bundle: " + name)
         data = path.read_bytes()
         findings = check_privacy.path_findings(name) + check_privacy.payload_findings(data, plan)
-        if path.suffix == ".der" and (path.name != "firmware-protocol.der" or hashlib.sha256(data).digest() != protocol_hash):
+        if path.suffix.lower() == ".der" and (path.name != "firmware-protocol.der" or hashlib.sha256(data).digest() != protocol_hash):
             findings.append("unexpected-key-material")
         if findings:
             raise RuntimeError("Artifact privacy check failed: " + name + ": " + ", ".join(findings))
         files += 1
-    for component in [app, app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex"]:
+    widget = app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex"
+    infos = {}
+    entitlements = {}
+    for component in [app, widget]:
         info = plistlib.loads((component / "Contents/Info.plist").read_bytes())
+        infos[component] = info
         binary = component / "Contents/MacOS" / info["CFBundleExecutable"]
         actual = set(run("lipo", "-archs", binary, capture=True).decode().split())
         if actual != set(architectures):
             raise RuntimeError("Incorrect release architectures")
         run("codesign", "--verify", "--strict", component)
-        if not (app / "Contents/Resources/LICENSE").is_file() or not (app / "Contents/Resources/NOTICE").is_file():
-            raise RuntimeError("Missing distribution license or notice")
+        raw_entitlements = run("codesign", "--display", "--entitlements", "-", "--xml", component, capture=True)
+        entitlements[component] = plistlib.loads(raw_entitlements) if raw_entitlements.strip() else {}
+    if not (app / "Contents/Resources/LICENSE").is_file() or not (app / "Contents/Resources/NOTICE").is_file():
+        raise RuntimeError("Missing distribution license or notice")
+    for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+        app_value = infos[app].get(key)
+        widget_value = infos[widget].get(key)
+        if not app_value or app_value != widget_value:
+            raise RuntimeError(f"App and widget {key} mismatch: {app_value!r} != {widget_value!r}")
+    app_groups = entitlements[app].get("com.apple.security.application-groups") or []
+    widget_groups = entitlements[widget].get("com.apple.security.application-groups") or []
+    if not app_groups or set(app_groups) != set(widget_groups):
+        raise RuntimeError(f"App and widget App Group entitlements mismatch: {app_groups!r} != {widget_groups!r}")
     run("codesign", "--verify", "--strict", "--deep", app)
     return files
 
 
-def build_app(work, output, names, architectures):
+def resolve_sdkroot(env=None):
+    configured = (os.environ if env is None else env).get("SDKROOT")
+    if configured:
+        return configured
+    pinned_sdk = Path("/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk")
+    if pinned_sdk.is_dir():
+        return str(pinned_sdk)
+    return run("xcrun", "--show-sdk-path", capture=True).decode().strip()
+
+
+def build_app(work, destination_dir, names, architectures):
     source = work / "source"
     source.mkdir()
     for name in names:
@@ -108,8 +136,7 @@ def build_app(work, output, names, architectures):
     for key in list(env):
         if key.startswith(("CPE_", "FHCPE_")):
             env.pop(key)
-    pinned_sdk = Path("/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk")
-    env["SDKROOT"] = str(pinned_sdk) if pinned_sdk.is_dir() else run("xcrun", "--show-sdk-path", capture=True).decode().strip()
+    env["SDKROOT"] = resolve_sdkroot(env)
     cache = work / "module-cache"
     cache.mkdir()
     env["CLANG_MODULE_CACHE_PATH"] = env["SWIFT_MODULE_CACHE_PATH"] = str(cache)
@@ -127,7 +154,8 @@ def build_app(work, output, names, architectures):
     for product in [APP_NAME, APP_NAME + "Widget"]:
         run(*build, "--product", product, cwd=source, env=env)
     bin_path = Path(run(*build, "--show-bin-path", cwd=source, env=env, capture=True).decode().strip().splitlines()[-1])
-    app = output / (APP_NAME + ".app")
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    app = destination_dir / (APP_NAME + ".app")
     if app.exists():
         shutil.rmtree(app)
     extension = app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex"
@@ -152,6 +180,39 @@ def build_app(work, output, names, architectures):
         run("codesign", "--force", "--sign", "-", "--options", "runtime", "--timestamp=none",
             "--entitlements", source / "Packaging" / entitlements, component)
     return app
+
+
+def promote_app(staged_app, destination):
+    pending = destination.with_name("." + destination.name + ".partial")
+    if pending.exists():
+        shutil.rmtree(pending)
+    shutil.copytree(staged_app, pending, symlinks=False)
+    backup = destination.with_name("." + destination.name + ".previous")
+    if backup.exists():
+        shutil.rmtree(backup)
+    try:
+        if destination.exists():
+            destination.rename(backup)
+        pending.rename(destination)
+    except Exception:
+        if not destination.exists() and backup.exists():
+            backup.rename(destination)
+        if pending.exists():
+            shutil.rmtree(pending, ignore_errors=True)
+        raise
+    else:
+        if backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+    return destination
+
+
+def unmount_image(mount):
+    try:
+        run("diskutil", "eject", mount, capture=True)
+        return
+    except subprocess.CalledProcessError:
+        pass
+    run("hdiutil", "detach", "-force", mount, capture=True)
 
 
 def supports_diskutil_images():
@@ -183,6 +244,7 @@ def package_image(work, app, destination, plan, architectures):
         run("diskutil", "image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount, image, capture=True)
     else:
         run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", mount, image, capture=True)
+    failed = False
     try:
         # The mounted payload, rather than just the staging directory, is the final audit target.
         if not (mount / "Applications").is_symlink() or os.readlink(mount / "Applications") != "/Applications":
@@ -191,8 +253,16 @@ def package_image(work, app, destination, plan, architectures):
         if {p.name for p in mount.iterdir()} - allowed:
             raise RuntimeError("Unexpected file at DMG root")
         checked = audit_app(mount / app.name, plan, architectures)
+    except BaseException:
+        failed = True
+        raise
     finally:
-        run("diskutil", "eject", mount)
+        try:
+            unmount_image(mount)
+        except Exception as unmount_error:
+            if not failed:
+                raise
+            print(f"Warning: failed to unmount {mount}: {unmount_error}", file=sys.stderr)
     pending = destination.with_name("." + destination.name + ".partial")
     shutil.copyfile(image, pending)
     pending.replace(destination)
@@ -231,9 +301,10 @@ def main():
     image = output / (stem + ".dmg")
     with tempfile.TemporaryDirectory(prefix="fhcpem-release-", dir="/private/tmp") as temporary:
         work = Path(temporary)
-        app = build_app(work, output, names, architectures)
-        audit_app(app, plan, architectures)
-        package_image(work, app, image, plan, architectures)
+        staged_app = build_app(work, work / "staged", names, architectures)
+        audit_app(staged_app, plan, architectures)
+        package_image(work, staged_app, image, plan, architectures)
+        promote_app(staged_app, output / (APP_NAME + ".app"))
     checksum = hashlib.sha256(image.read_bytes()).hexdigest()
     (output / "SHA256SUMS").write_text(checksum + "  " + image.name + "\n")
     print("Created:", image.name, flush=True)

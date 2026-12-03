@@ -6,7 +6,7 @@ Before executing each task in this repository, read this `AGENTS.md` in full and
 
 ## Testing
 
-Always run `./script/test.sh` instead of bare `swift test` so the project's macOS SDK and `SwiftUIMacros` plugin paths are configured properly.
+Always run `./script/test.sh` instead of bare `swift test` so the project's macOS SDK and `libTestingMacros` (Swift Testing macros) plugin paths are configured properly.
 
 ## Scope and complexity
 

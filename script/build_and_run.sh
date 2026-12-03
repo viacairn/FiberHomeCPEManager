@@ -6,9 +6,12 @@ cd "$(dirname "$0")/.."
 
 # The active CLT ships an SDK newer than the installed Swift if SDKROOT is not pinned.
 # 26.5 is the newest SDK whose Swift interface matches the installed compiler.
-export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
-if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
-  export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+if [[ -z "${SDKROOT:-}" ]]; then
+  if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
+    export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+  else
+    export SDKROOT="$(xcrun --show-sdk-path)"
+  fi
 fi
 # Builder caches must live inside the workspace: the user-level SwiftPM caches are not
 # writable from the sandbox this project is developed in.
@@ -24,7 +27,7 @@ bin="$(swift build --disable-sandbox --scratch-path .build --arch arm64 --show-b
 app="$PWD/build/FiberHomeCPEManager.app"
 ext="$app/Contents/PlugIns/FiberHomeCPEManagerWidget.appex"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Library/LoginItems"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 mkdir -p "$ext/Contents/MacOS" "$ext/Contents/Resources"
 
 cp "$bin/FiberHomeCPEManager" "$app/Contents/MacOS/FiberHomeCPEManager"
@@ -36,13 +39,10 @@ done
 
 cp "$bin/FiberHomeCPEManagerWidget" "$ext/Contents/MacOS/FiberHomeCPEManagerWidget"
 cp Packaging/FiberHomeCPEManagerWidgetInfo.plist "$ext/Contents/Info.plist"
-if [[ -f Packaging/Extension.entitlements ]]; then
-  cp Packaging/Extension.entitlements "$ext/Contents/FiberHomeCPEManagerWidget.entitlements"
-fi
 
 # Sign inside-out: the extension first, then the containing app.
-codesign --force --sign - --entitlements Packaging/FiberHomeCPEManagerWidget.entitlements --timestamp=none "$ext"
-codesign --force --sign - --entitlements Packaging/FiberHomeCPEManager.entitlements --timestamp=none "$app"
+codesign --force --sign - --options runtime --entitlements Packaging/FiberHomeCPEManagerWidget.entitlements --timestamp=none "$ext"
+codesign --force --sign - --options runtime --entitlements Packaging/FiberHomeCPEManager.entitlements --timestamp=none "$app"
 codesign --verify --strict --deep "$app"
 
 # Register the app with LaunchServices and the widget with PlugInKit so the desktop

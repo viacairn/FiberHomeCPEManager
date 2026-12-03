@@ -1,7 +1,11 @@
-import unittest
+from pathlib import Path
 import struct
+import subprocess
+import tempfile
+import unittest
 import zlib
 import check_privacy as privacy
+import package_release as release
 
 
 class PrivacyTests(unittest.TestCase):
@@ -63,6 +67,65 @@ class PrivacyTests(unittest.TestCase):
         body = b"Comment\0\0invalid-zlib"
         png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(body)) + b"zTXt" + body + b"\0" * 4
         self.assertEqual(privacy.payload_findings(png), ["invalid-image-text-metadata"])
+
+    def test_unquoted_credential_assignment_is_blocked_unless_placeholder_or_var(self):
+        secret = "CPE_" + "PASS=private-fixture-value swift run"
+        self.assertEqual(privacy.text_findings(secret.encode()), ["literal-test-credential"])
+        for allowed in ["…", "...", "example-password", "$CPE_TEST_PASSWORD", "${CPE_TEST_PASSWORD}", "<password>"]:
+            text = "CPE_" + "PASS=" + allowed + " swift run"
+            self.assertEqual(privacy.text_findings(text.encode()), [])
+
+    def test_png_nonzero_compression_method_is_flagged_invalid(self):
+        # zTXt with non-zero compression method (1) even if payload is valid zlib.
+        ztxt_body = b"Comment\0\x01" + zlib.compress(b"benign")
+        ztxt_png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ztxt_body)) + b"zTXt" + ztxt_body + b"\0" * 4
+        self.assertEqual(privacy.payload_findings(ztxt_png), ["invalid-image-text-metadata"])
+
+        # iTXt with flag == 1 and method != 0.
+        itxt_body = b"Comment\0\x01\x02en\0\0" + zlib.compress(b"benign")
+        itxt_png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(itxt_body)) + b"iTXt" + itxt_body + b"\0" * 4
+        self.assertEqual(privacy.payload_findings(itxt_png), ["invalid-image-text-metadata"])
+
+        # Valid compressed iTXt (flag == 1, method == 0) is decompressed and scanned.
+        itxt_ok_body = b"Comment\0\x01\x00en\0\0" + zlib.compress((privacy.HOME_PREFIX + "private-tester/img").encode())
+        itxt_ok_png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(itxt_ok_body)) + b"iTXt" + itxt_ok_body + b"\0" * 4
+        self.assertEqual(privacy.payload_findings(itxt_ok_png), ["personal-home-path"])
+
+    def test_ignored_exemptions_allow_local_artifacts_but_block_private_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            release.configure_local_excludes(root)
+            (root / ".DS_Store").write_bytes(b"finder")
+            (root / ".worktrees/demo").mkdir(parents=True)
+            (root / ".worktrees/demo/file.txt").write_text("worktree")
+            (root / "script").mkdir()
+            (root / "script/cache.pyc").write_bytes(b"bytecode")
+            (root / "script/cache.pyo").write_bytes(b"bytecode")
+            (root / "script/cache.pyd").write_bytes(b"bytecode")
+            _, findings = privacy.scan_workspace(root)
+            self.assertEqual(findings, [])
+
+            # Unexempted ignored secrets must still be flagged.
+            (root / ".env").write_text("KEY=1\n")
+            (root / ".env.local").write_text("KEY=2\n")
+            (root / ".local-private").mkdir()
+            (root / ".local-private/plan.json").write_text("{}")
+            _, findings = privacy.scan_workspace(root)
+            flagged = dict(findings)
+            self.assertEqual(flagged.get(".env"), "ignored-file-outside-build-roots")
+            self.assertEqual(flagged.get(".env.local"), "ignored-file-outside-build-roots")
+            self.assertEqual(flagged.get(".local-private/plan.json"), "ignored-file-outside-build-roots")
+
+    def test_working_symlink_is_flagged_as_unexpected_source_symlink(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            target = root / "real.txt"
+            target.write_text("hello")
+            (root / "link.txt").symlink_to(target)
+            _, findings = privacy.scan_workspace(root)
+            self.assertIn(("link.txt", "unexpected-source-symlink"), findings)
 
 
 if __name__ == "__main__":

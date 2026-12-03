@@ -27,13 +27,32 @@ func typeTextLegacy(_ text: String) {
         u?.post(tap: .cghidEventTap); usleep(30_000)
     }
 }
+func clearPasteboard() {
+    NSPasteboard.general.clearContents()
+}
+func cleanExit(_ code: Int32) -> Never {
+    clearPasteboard()
+    exit(code)
+}
+func sendKey(_ code: CGKeyCode, flags: CGEventFlags = []) {
+    let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true)
+    let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false)
+    down?.flags = flags
+    up?.flags = flags
+    down?.post(tap: .cghidEventTap)
+    usleep(40_000)
+    up?.post(tap: .cghidEventTap)
+}
 func popoverRoot() -> AXUIElement? {
     let system = AXUIElementCreateSystemWide()
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     for w in list where (w[kCGWindowOwnerName as String] as? String ?? "").contains("FiberHomeCPEManager") {
-        guard let b = w[kCGWindowBounds as String] as? [String: Double], (b["Width"] ?? 0) > 300 else { continue }
+        guard let b = w[kCGWindowBounds as String] as? [String: Double],
+              let x = b["X"], let y = b["Y"],
+              let width = b["Width"], let height = b["Height"],
+              width > 300, height > 300 else { continue }
         var el: AXUIElement?
-        AXUIElementCopyElementAtPosition(system, Float(b["X"]! + b["Width"]!/2), Float(b["Y"]! + b["Height"]!/2), &el)
+        AXUIElementCopyElementAtPosition(system, Float(x + width / 2), Float(y + height / 2), &el)
         var node = el
         for _ in 0..<6 {
             guard let n = node else { return nil }
@@ -57,11 +76,16 @@ func elements() -> [AXUIElement] {
 
 guard let app = NSWorkspace.shared.runningApplications.first(where: {
     $0.bundleIdentifier == "local.fhcpem.app" && !$0.isTerminated
-}) else { print("app not running"); exit(1) }
+}) else { print("app not running"); cleanExit(1) }
 let ax = AXUIElementCreateApplication(app.processIdentifier)
-var ex: CFTypeRef?; AXUIElementCopyAttributeValue(ax, "AXExtrasMenuBar" as CFString, &ex)
-let bar = unsafeBitCast(ex!, to: AXUIElement.self)
-guard let item = kids(bar).first else { print("no status item"); exit(1) }
+var ex: CFTypeRef?
+let extrasStatus = AXUIElementCopyAttributeValue(ax, "AXExtrasMenuBar" as CFString, &ex)
+guard extrasStatus == .success, let rawExtras = ex, CFGetTypeID(rawExtras) == AXUIElementGetTypeID() else {
+    print("no extras menu bar")
+    cleanExit(1)
+}
+let bar = unsafeBitCast(rawExtras, to: AXUIElement.self)
+guard let item = kids(bar).first else { print("no status item"); cleanExit(1) }
 if popoverRoot() == nil {
     _ = AXUIElementPerformAction(item, kAXPressAction as CFString)
     usleep(900_000)
@@ -71,11 +95,11 @@ for _ in 0..<10 where !app.isActive { usleep(100_000) }
 
 func step(_ name: String) {
     print("STEP \(name) terminated=\(app.isTerminated) popover=\(popoverRoot() != nil)"); fflush(stdout)
-    if app.isTerminated { exit(2) }
+    if app.isTerminated { cleanExit(2) }
 }
 
 let fields = elements().filter { str($0, kAXRoleAttribute) == "AXTextField" }
-guard fields.count >= 3 else { print("fields missing: \(fields.count)"); exit(1) }
+guard fields.count >= 3 else { print("fields missing: \(fields.count)"); cleanExit(1) }
 step("fields")
 
 func typeText(_ text: String) {
@@ -99,6 +123,10 @@ let password = ProcessInfo.processInfo.environment["CPE_PASS"] ?? ""
 if str(fields[0], kAXValueAttribute) != host {
     click(fields[0])
     usleep(200_000)
+    sendKey(0, flags: .maskCommand)  // ⌘A select all
+    usleep(80_000)
+    sendKey(51)                      // Backspace
+    usleep(100_000)
     typeText(host)
     usleep(200_000)
     print("address now:", str(fields[0], kAXValueAttribute))
@@ -110,48 +138,61 @@ step("clicked-password")
 usleep(350_000)
 // Paste rather than keystroke every character. A synthetic Unicode "Q" with a stale
 // Command modifier is interpreted as ⌘Q and quits the app; paste has no key equivalent.
-NSPasteboard.general.clearContents()
+clearPasteboard()
 NSPasteboard.general.setString(password, forType: .string)
-// Never leave the password on the shared pasteboard after the probe exits.
-defer { NSPasteboard.general.clearContents() }
-func pasteKey() {
-    let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true)
-    let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false)
-    down?.flags = .maskCommand
-    up?.flags = .maskCommand
-    down?.post(tap: .cghidEventTap)
-    usleep(40_000)
-    up?.post(tap: .cghidEventTap)
-}
-pasteKey()
+sendKey(9, flags: .maskCommand)
+usleep(150_000)
+// Clear immediately after paste so the password never lingers on the shared pasteboard.
+clearPasteboard()
 step("typed-password")
-usleep(300_000)
+usleep(200_000)
 
 let buttonLabels = elements().filter { str($0, kAXRoleAttribute) == "AXButton" }.map { "\(str($0, kAXDescriptionAttribute))#\(Int(sz($0).width))" }
 guard let button = elements().first(where: {
     str($0, kAXRoleAttribute) == "AXButton" &&
-    str($0, kAXDescriptionAttribute) == "连接" && sz($0).width > 200
+    ["连接", "Connect"].contains(str($0, kAXDescriptionAttribute)) && sz($0).width > 200
 }) else {
     print("connect missing (labels: \(buttonLabels))")
-    exit(1)
+    cleanExit(1)
 }
 _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
 
-func formTexts() -> [String] {
-    elements().compactMap { str($0, kAXValueAttribute) as? String }.filter { !$0.isEmpty }
+func pageItems() -> [String] {
+    elements().flatMap { [str($0, kAXValueAttribute), str($0, kAXDescriptionAttribute)] }
+        .filter { !$0.isEmpty }
 }
-var texts = formTexts()
+func hasConnectButton() -> Bool {
+    elements().contains {
+        str($0, kAXRoleAttribute) == "AXButton" &&
+        ["连接", "正在连接", "Connect", "Connecting"].contains(str($0, kAXDescriptionAttribute)) &&
+        sz($0).width > 200
+    }
+}
+func isConnectedState(_ items: [String]) -> Bool {
+    let overviewMarkers = ["蜂窝信息", "实时速率", "网络流量", "Cellular", "Overview"]
+    if items.contains(where: { text in overviewMarkers.contains(where: { text.contains($0) }) }) {
+        return true
+    }
+    return !items.isEmpty && !hasConnectButton() &&
+        !items.contains(where: { $0.contains("请输入密码") || $0.contains("设备 IP") })
+}
+let errorMarkers = ["用户名或密码错误", "Could not connect", "请求失败", "密码已清空", "请输入密码", "连接失败"]
+var texts = pageItems()
+var connected = false
 let deadline = Date().addingTimeInterval(20)
 while Date() < deadline {
-    let t = formTexts()
-    if !t.contains("FiberHome CPE Manager") { texts = t; break }
-    if t.contains(where: { $0.contains("用户名或密码错误") || $0.contains("Could not connect") || $0.contains("请求失败") }) {
-        texts = t; break
+    let t = pageItems()
+    texts = t
+    if isConnectedState(t) {
+        connected = true
+        break
+    }
+    if t.contains(where: { text in errorMarkers.contains(where: { text.contains($0) }) }) {
+        break
     }
     usleep(150_000)
-    texts = t
 }
 
-let connected = !texts.contains("FiberHome CPE Manager") && !texts.contains("请输入密码后再连接")
 print(connected ? "LOGIN OK" : "LOGIN FAILED")
 print("page texts:", texts.prefix(10))
+cleanExit(connected ? 0 : 1)

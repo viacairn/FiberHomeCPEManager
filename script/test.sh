@@ -1,8 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export SDKROOT="${SDKROOT:-$(xcrun --show-sdk-path)}"
-if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk; fi
+if [[ -z "${SDKROOT:-}" ]]; then
+  if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
+    export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+  else
+    export SDKROOT="$(xcrun --show-sdk-path)"
+  fi
+fi
 export TMPDIR="${TMPDIR:-$PWD/.build/tmp}"
 mkdir -p .build/tmp .build/mcache
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/mcache"

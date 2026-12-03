@@ -1,8 +1,11 @@
+import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -72,6 +75,36 @@ class CDPDiscoveryTests(unittest.TestCase):
                 self.client.run_cdp("ws://localhost:9222/test", [{"method": "Runtime.evaluate", "params": {"expression": "secret"}}])
             self.assertNotIn("secret", str(error.exception))
             self.assertEqual(process.call_count, 1)
+
+    def test_calls_payload_is_passed_via_stdin_not_argv(self):
+        calls = [{"method": "Runtime.evaluate", "params": {"expression": "sensitive-expr"}}]
+        completed = SimpleNamespace(returncode=0, stdout='[{"value": 1}]\n', stderr="")
+        with patch.object(self.client, "_node_path", return_value="node"), \
+             patch("subprocess.run", return_value=completed) as run_mock:
+            result = self.client.run_cdp("ws://localhost:9222/test", calls)
+        self.assertEqual(result, [{"value": 1}])
+        argv = run_mock.call_args.args[0]
+        self.assertNotIn("sensitive-expr", " ".join(argv))
+        self.assertEqual(json.loads(run_mock.call_args.kwargs["input"]), calls)
+
+    def test_missing_eval_or_navigate_argument_returns_usage_error(self):
+        for cmd in ["eval", "navigate"]:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(self.client.main(["cdp.py", cmd]), 1)
+
+    def test_node_path_does_not_probe_hardcoded_dsh_runtime(self):
+        probed = []
+
+        def fake_run(cmd, **_):
+            probed.append(cmd[0])
+            raise FileNotFoundError(cmd[0])
+
+        with patch.dict(os.environ, {}, clear=False), \
+             patch.object(self.client, "which", return_value=None), \
+             patch("subprocess.run", side_effect=fake_run):
+            os.environ.pop("CPE_NODE_PATH", None)
+            self.assertEqual(self.client._node_path(), "node")
+        self.assertFalse(any(".dsh" in p for p in probed))
 
 
 if __name__ == "__main__":

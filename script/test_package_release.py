@@ -62,12 +62,19 @@ class PackageReleaseTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError):
                 release.check_files(root, ["image.bin"], None)
 
-    def app_fixture(self, root):
+    def app_fixture(self, root, app_version=("1.0-Beta", "3"), widget_version=("1.0-Beta", "3")):
         app = root / "FiberHomeCPEManager.app"
-        for component, executable in [(app, "FiberHomeCPEManager"),
-                                      (app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex", "FiberHomeCPEManagerWidget")]:
+        specs = [
+            (app, "FiberHomeCPEManager", app_version),
+            (app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex", "FiberHomeCPEManagerWidget", widget_version),
+        ]
+        for component, executable, (short_version, build_version) in specs:
             (component / "Contents/MacOS").mkdir(parents=True)
-            (component / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": executable}))
+            (component / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleExecutable": executable,
+                "CFBundleShortVersionString": short_version,
+                "CFBundleVersion": build_version,
+            }))
             (component / "Contents/MacOS" / executable).write_bytes(b"\xcf\xfa\xed\xfe\0public-fixture")
         (app / "Contents/Resources").mkdir()
         for name in ["LICENSE", "NOTICE"]:
@@ -76,7 +83,11 @@ class PackageReleaseTests(unittest.TestCase):
 
     @staticmethod
     def fake_tools(*args, **kwargs):
-        return b"arm64\n" if args[0] == "lipo" else b""
+        if args[0] == "lipo":
+            return b"arm64\n"
+        if args[0] == "codesign" and "--display" in args:
+            return plistlib.dumps({"com.apple.security.application-groups": ["group.local.fhcpem.app"]})
+        return b""
 
     def test_mounted_app_audit_rejects_development_payload(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -108,6 +119,100 @@ class PackageReleaseTests(unittest.TestCase):
             app = self.app_fixture(Path(temporary))
             with self.assertRaisesRegex(RuntimeError, "Incorrect release architectures"):
                 release.audit_app(app, None, ["arm64"])
+
+    def test_dsym_bundle_and_uppercase_dev_suffixes_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", self.fake_tools):
+            app = self.app_fixture(Path(temporary))
+            dwarf = app / "Contents/MacOS/FiberHomeCPEManager.dSYM/Contents/Resources/DWARF/FiberHomeCPEManager"
+            dwarf.parent.mkdir(parents=True)
+            dwarf.write_bytes(b"dwarf-data")
+            with self.assertRaisesRegex(RuntimeError, "Development file"):
+                release.audit_app(app, None, ["arm64"])
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", self.fake_tools):
+            app = self.app_fixture(Path(temporary))
+            (app / "Contents/Resources/DEBUG.SWIFT").write_text("fixture")
+            with self.assertRaisesRegex(RuntimeError, "Development file"):
+                release.audit_app(app, None, ["arm64"])
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", self.fake_tools):
+            app = self.app_fixture(Path(temporary))
+            (app / "Contents/Resources/EXTRA.DER").write_bytes(b"unexpected-der")
+            with self.assertRaisesRegex(RuntimeError, "unexpected-key-material"):
+                release.audit_app(app, None, ["arm64"])
+
+    def test_version_and_app_group_parity_are_enforced_in_audit_app(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", self.fake_tools):
+            app = self.app_fixture(Path(temporary), app_version=("1.0", "3"), widget_version=("1.1", "3"))
+            with self.assertRaisesRegex(RuntimeError, "CFBundleShortVersionString mismatch"):
+                release.audit_app(app, None, ["arm64"])
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", self.fake_tools):
+            app = self.app_fixture(Path(temporary), app_version=("1.0", "3"), widget_version=("1.0", "4"))
+            with self.assertRaisesRegex(RuntimeError, "CFBundleVersion mismatch"):
+                release.audit_app(app, None, ["arm64"])
+
+        def mismatched_entitlements(*args, **kwargs):
+            if args[0] == "lipo":
+                return b"arm64\n"
+            if args[0] == "codesign" and "--display" in args:
+                target = str(args[-1])
+                group = "group.local.fhcpem.widget" if target.endswith(".appex") else "group.local.fhcpem.app"
+                return plistlib.dumps({"com.apple.security.application-groups": [group]})
+            return b""
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", mismatched_entitlements):
+            app = self.app_fixture(Path(temporary))
+            with self.assertRaisesRegex(RuntimeError, "App Group entitlements mismatch"):
+                release.audit_app(app, None, ["arm64"])
+
+    def test_resolve_sdkroot_respects_caller_override(self):
+        self.assertEqual(release.resolve_sdkroot({"SDKROOT": "/custom/MacOSX.sdk"}), "/custom/MacOSX.sdk")
+
+    def test_unmount_falls_back_to_force_detach_and_preserves_original_error(self):
+        calls = []
+
+        def fake_run(*args, **kwargs):
+            calls.append(args[:3])
+            if args[0] == "diskutil" and args[1] == "eject":
+                raise subprocess.CalledProcessError(1, args)
+            if args[0] == "hdiutil" and args[1] == "detach":
+                return b""
+            return b""
+
+        with patch.object(release, "run", fake_run):
+            release.unmount_image(Path("/tmp/fake-mount"))
+        self.assertEqual(calls, [("diskutil", "eject", Path("/tmp/fake-mount")),
+                                 ("hdiutil", "detach", "-force")])
+
+        def always_fail_unmount(*args, **kwargs):
+            if args[0] in ("diskutil", "hdiutil") and args[1] in ("eject", "detach"):
+                raise subprocess.CalledProcessError(1, args)
+            return b""
+
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            app = self.app_fixture(work / "src")
+            dest = work / "out.dmg"
+            with patch.object(release, "supports_diskutil_images", return_value=False), \
+                 patch.object(release, "run", always_fail_unmount), \
+                 contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "Missing Applications shortcut"):
+                    release.package_image(work, app, dest, None, ["arm64"])
+
+    def test_promote_app_replaces_existing_bundle_cleanly(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staged = root / "work/FiberHomeCPEManager.app"
+            (staged / "Contents").mkdir(parents=True)
+            (staged / "Contents/marker.txt").write_text("new-version")
+            destination = root / "output/FiberHomeCPEManager.app"
+            (destination / "Contents").mkdir(parents=True)
+            (destination / "Contents/marker.txt").write_text("old-version")
+            release.promote_app(staged, destination)
+            self.assertEqual((destination / "Contents/marker.txt").read_text(), "new-version")
+            self.assertFalse((root / "output/.FiberHomeCPEManager.app.partial").exists())
+            self.assertFalse((root / "output/.FiberHomeCPEManager.app.previous").exists())
 
 
 if __name__ == "__main__":

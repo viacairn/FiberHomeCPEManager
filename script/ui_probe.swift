@@ -131,14 +131,54 @@ func choicePopoverRoot() -> AXUIElement? {
     return nil
 }
 
-func scrollPageToBottom(_ root: AXUIElement) {
+func scrollPage(_ root: AXUIElement, to fraction: Double) {
     if let bar = descendants(root).first(where: {
         attribute($0, kAXRoleAttribute) == "AXScrollBar" &&
         attribute($0, kAXOrientationAttribute) == "AXVerticalOrientation"
     }) {
-        _ = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: 1))
+        _ = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: fraction))
         usleep(300_000)
     }
+}
+
+func scrollPageToTop(_ root: AXUIElement) {
+    scrollPage(root, to: 0)
+}
+
+func scrollPageToBottom(_ root: AXUIElement) {
+    scrollPage(root, to: 1)
+}
+
+func findWithScroll(_ predicate: (AXUIElement) -> Bool) -> AXUIElement? {
+    for fraction in [0.0, 0.35, 0.7, 1.0] {
+        guard let root = popoverRoot() else { return nil }
+        scrollPage(root, to: fraction)
+        if let match = descendants(root).first(where: predicate) {
+            return match
+        }
+    }
+    return nil
+}
+
+func collectTextsAcrossScroll(_ root: AXUIElement) -> [String] {
+    var seen = Set<String>()
+    var out: [String] = []
+    for fraction in [0.0, 0.4, 0.75, 1.0] {
+        scrollPage(root, to: fraction)
+        guard let current = popoverRoot() else { break }
+        for element in descendants(current) {
+            for text in [attribute(element, kAXValueAttribute), attribute(element, kAXDescriptionAttribute)]
+            where !text.isEmpty && seen.insert(text).inserted {
+                out.append(text)
+            }
+        }
+    }
+    return out
+}
+
+func isSMSSendStatus(_ text: String) -> Bool {
+    text.contains("短信已发送") || text.contains("SMS sent") || text.contains("Message sent")
+        || text.contains("发送失败") || text.contains("Failed to send")
 }
 
 
@@ -327,7 +367,10 @@ func activateApp() {
     _ = waitFor(1.0, { app()?.isActive == true })
 }
 
+var failureCount = 0
+
 func check(_ label: String, _ condition: Bool, _ detail: String = "") {
+    if !condition { failureCount += 1 }
     print("  \(condition ? "PASS" : "FAIL")  \(label)\(detail.isEmpty ? "" : "  (\(detail))")")
 }
 
@@ -343,7 +386,7 @@ func buttons(in root: AXUIElement) -> [AXUIElement] {
 func resetUI() {
     activateApp()
     pressKey(53)                 // dismiss a stray menu
-    _ = waitFor(0.6, { popoverRoot() == nil || true })
+    _ = waitFor(0.6, { popoverRoot() == nil })
 
     // Walk out of any drill-in page so scenarios start from the tabbed root.
     openPopover()
@@ -457,50 +500,62 @@ case "contextmenu":
     click(at: CGPoint(x: origin.x + 60, y: 500))
 
 case "login-fullwidth":
-    // Password editing requests a Roman keyboard. Paste can bypass the input method,
-    // so a full-width paste must also be rejected before entering the field.
+    // Full-width ASCII characters pasted into the password field must be normalized to
+    // half-width automatically without showing the old rejection warning.
     resetUI()
     openPopover()
     activateApp()
-    guard let root = popoverRoot() else { print("  FAIL no popover"); break }
+    guard let root = popoverRoot() else { check("面板已打开", false, "no popover"); break }
     let fields = descendants(root).filter { attribute($0, kAXRoleAttribute) == "AXTextField" }
-    guard fields.count >= 3 else { print("  FAIL fields missing: \(fields.count)"); break }
+    guard fields.count >= 3 else { check("登录表单字段存在", false, "fields missing: \(fields.count)"); break }
     let password = fields[2]
     click(password)
     usleep(250_000)
+    pressKey(0, flags: .maskCommand)
+    pressKey(51)
+    usleep(100_000)
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString("Test12345，", forType: .string)
     pressKey(9, flags: .maskCommand)
-    usleep(700_000)
+    usleep(250_000)
+    NSPasteboard.general.clearContents()
+    usleep(450_000)
     let afterPaste = (popoverRoot().map { descendants($0).flatMap {
         [attribute($0, kAXValueAttribute), attribute($0, kAXDescriptionAttribute)]
     } }) ?? []
-    check("全角密码提示出现", afterPaste.contains { $0.contains("全角") },
-          afterPaste.first { $0.contains("全角") } ?? "no warning")
-    check("全角粘贴未进入密码框", attribute(password, kAXValueAttribute).isEmpty)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString("Test12345,", forType: .string)
-    click(password)
-    pressKey(0, flags: .maskCommand)
-    pressKey(9, flags: .maskCommand)
-    usleep(600_000)
-    // Secure fields may intentionally hide AXValue. Native LoginPasswordTests cover
-    // accepted ASCII input; this interaction check covers rejection and notice dismissal.
-    // Notices intentionally remain visible for ten seconds, even after valid input.
-    // Dismiss through the user's close control instead of expecting a status reset.
-    let closeNotice = popoverRoot().flatMap { descendants($0).first {
+    check("全角粘贴不弹拒绝提醒", !afterPaste.contains { $0.contains("全角") },
+          afterPaste.first { $0.contains("全角") } ?? "")
+    if let reveal = popoverRoot().flatMap({ descendants($0).first {
         attribute($0, kAXRoleAttribute) == "AXButton" &&
-        attribute($0, kAXDescriptionAttribute) == "关闭提醒"
-    } }
-    if let closeNotice {
-        click(closeNotice)
-        usleep(250_000)
-        let text = popoverRoot().map { descendants($0).flatMap {
-            [attribute($0, kAXValueAttribute), attribute($0, kAXDescriptionAttribute)]
-        } } ?? []
-        check("密码提醒可手动关闭", !text.contains { $0.contains("全角") })
+        attribute($0, kAXDescriptionAttribute) == "显示密码"
+    } }) {
+        click(reveal)
+        usleep(350_000)
+        let revealedValue = popoverRoot().flatMap { currentRoot -> String? in
+            let currentFields = descendants(currentRoot).filter { attribute($0, kAXRoleAttribute) == "AXTextField" }
+            guard currentFields.count >= 3 else { return nil }
+            return attribute(currentFields[2], kAXValueAttribute)
+        } ?? ""
+        check("全角密码自动归一化为半角", revealedValue == "Test12345,", "value=\(revealedValue)")
+        if let currentField = popoverRoot().flatMap({ currentRoot -> AXUIElement? in
+            let currentFields = descendants(currentRoot).filter { attribute($0, kAXRoleAttribute) == "AXTextField" }
+            return currentFields.count >= 3 ? currentFields[2] : nil
+        }) {
+            click(currentField)
+            usleep(150_000)
+            pressKey(0, flags: .maskCommand)
+            pressKey(51)
+            usleep(150_000)
+        }
+        if let hide = popoverRoot().flatMap({ descendants($0).first {
+            attribute($0, kAXRoleAttribute) == "AXButton" &&
+            attribute($0, kAXDescriptionAttribute) == "隐藏密码"
+        } }) {
+            click(hide)
+            usleep(200_000)
+        }
     } else {
-        check("密码提醒提供关闭按钮", false)
+        check("显示密码按钮存在以核对归一化结果", false)
     }
     NSPasteboard.general.clearContents()
 
@@ -678,7 +733,7 @@ case "a11y":
     // Drill-in pages are part of the same surface and get the same audit.
     pressKey(18, flags: .maskCommand)
     _ = waitFor(1.5, { popoverRoot() != nil })
-    if let detail = descendants(popoverRoot() ?? AXUIElementCreateSystemWide()).first(where: {
+    if let root = popoverRoot(), let detail = descendants(root).first(where: {
         attribute($0, kAXDescriptionAttribute) == "更多"
     }) {
         _ = AXUIElementPerformAction(detail, kAXPressAction as CFString)
@@ -690,7 +745,7 @@ case "a11y":
 
     pressKey(21, flags: .maskCommand)
     _ = waitFor(1.5, { popoverRoot() != nil })
-    if let thread = descendants(popoverRoot() ?? AXUIElementCreateSystemWide()).first(where: {
+    if let root = popoverRoot(), let thread = descendants(root).first(where: {
         let label = attribute($0, kAXDescriptionAttribute)
         return label.contains("10010") && sizeOf($0).height > 30
     }) {
@@ -769,23 +824,23 @@ case "sms-send":
     openPopover()
     activateApp()
     // Walk out of a compose/thread page left by an earlier run.
-    if let back = descendants(popoverRoot() ?? AXUIElementCreateSystemWide()).first(where: {
+    if let currentRoot = popoverRoot(), let back = descendants(currentRoot).first(where: {
         attribute($0, kAXRoleAttribute) == "AXButton" &&
         attribute($0, kAXDescriptionAttribute).contains("返回")
     }) { click(back); usleep(700_000) }
     pressKey(21, flags: .maskCommand)   // ⌘4 → 短信
     usleep(800_000)
-    guard let root = popoverRoot() else { print("  FAIL no popover"); break }
+    guard let root = popoverRoot() else { check("面板已打开", false, "no popover"); break }
     guard let row = descendants(root).first(where: {
         let label = attribute($0, kAXDescriptionAttribute)
         return label.contains("10010") && sizeOf($0).height > 30
     }) else {
-        print("  FAIL 10010 conversation missing")
+        check("10010 会话存在", false, "10010 conversation missing")
         break
     }
     _ = AXUIElementPerformAction(row, kAXPressAction as CFString)
     usleep(900_000)
-    // New UI: type 流量查询 into the inline reply box and press 发送回复. Old builds had a
+    // New UI: type 流量查询 into the inline reply box and press 发送短信. Old builds had a
     // one-tap 发送流量查询 chip; support both so the probe can verify either build.
     let chipCandidates = descendants(popoverRoot() ?? root).filter {
         attribute($0, kAXRoleAttribute) == "AXButton" &&
@@ -798,22 +853,27 @@ case "sms-send":
         let elements = descendants(popoverRoot() ?? root)
         guard let field = elements.first(where: {
             attribute($0, kAXRoleAttribute) == "AXTextField" &&
-            (attribute($0, kAXDescriptionAttribute).contains("回复") ||
+            (attribute($0, kAXDescriptionAttribute).contains("短信内容") ||
+             attribute($0, kAXDescriptionAttribute).contains("回复") ||
+             attribute($0, kAXPlaceholderValueAttribute).contains("发送给") ||
              attribute($0, kAXPlaceholderValueAttribute).contains("回复"))
         }) else {
-            print("  FAIL reply field missing")
+            check("回复输入框存在", false, "reply field missing")
             break
         }
         AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("流量查询", forType: .string)
         pressKey(9, flags: .maskCommand)
-        usleep(300_000)
+        usleep(150_000)
+        NSPasteboard.general.clearContents()
+        usleep(150_000)
         let send = descendants(popoverRoot() ?? root).first {
             attribute($0, kAXRoleAttribute) == "AXButton" &&
-            attribute($0, kAXDescriptionAttribute).contains("发送回复")
+            (attribute($0, kAXDescriptionAttribute).contains("发送短信") ||
+             attribute($0, kAXDescriptionAttribute).contains("发送回复"))
         }
-        guard let send else { print("  FAIL 发送回复 button missing"); break }
+        guard let send else { check("发送短信按钮存在", false, "send button missing"); break }
         click(send)
     }
     let finished = waitFor(12) {
@@ -821,14 +881,14 @@ case "sms-send":
         let texts = descendants(r).flatMap {
             [attribute($0, kAXValueAttribute), attribute($0, kAXDescriptionAttribute)]
         }
-        return texts.contains { $0.contains("已发送至") || $0.contains("发送失败") }
+        return texts.contains(where: isSMSSendStatus)
     }
     let texts = (popoverRoot().map { descendants($0).flatMap {
         [attribute($0, kAXValueAttribute), attribute($0, kAXDescriptionAttribute)]
     } }) ?? []
     check("发送流量查询完成", finished)
-    check("发送状态可见", texts.contains { $0.contains("已发送至") || $0.contains("发送失败") },
-          texts.first { $0.contains("已发送至") || $0.contains("发送失败") } ?? "no status")
+    check("发送状态可见", texts.contains(where: isSMSSendStatus),
+          texts.first(where: isSMSSendStatus) ?? "no status")
     print("     status texts: \(texts.filter { $0.contains("回复") || $0.contains("发送") }.prefix(8))")
     // The app reloads conversations after a successful send; give it a moment and check
     // that the outbound message appears in the conversation or its list.
@@ -878,7 +938,8 @@ case "controls-toggle":
     activateApp()
     pressKey(20, flags: .maskCommand)
     usleep(1_200_000)
-    guard popoverRoot() != nil else { print("  FAIL no popover"); break }
+    guard let root = popoverRoot() else { check("面板已打开", false, "no popover"); break }
+    scrollPageToBottom(root)
     func ledSwitch() -> AXUIElement? {
         guard let r = popoverRoot() else { return nil }
         return descendants(r).first {
@@ -1040,9 +1101,12 @@ case "devices-filter-select":
 case "fan-layout":
     resetUI(); openPopover(); activateApp()
     pressKey(20, flags: .maskCommand)
+    usleep(700_000)
+    if let root = popoverRoot() { scrollPageToBottom(root) }
     var fan: AXUIElement?
     _ = waitFor(5) {
         guard let root = popoverRoot() else { return false }
+        scrollPageToBottom(root)
         fan = descendants(root).first {
             attribute($0, kAXRoleAttribute) == "AXButton" && attribute($0, kAXDescriptionAttribute).contains("风扇模式：")
         }
@@ -1092,6 +1156,7 @@ case "fan-mode":
     activateApp()
     pressKey(20, flags: .maskCommand)
     usleep(800_000)
+    if let root = popoverRoot() { scrollPageToBottom(root) }
     func fanButton() -> AXUIElement? {
         guard let root = popoverRoot() else { return nil }
         return descendants(root).first {
@@ -1174,7 +1239,7 @@ case "sms-compose-send":
     openPopover()
     activateApp()
     for _ in 0..<3 {
-        guard let back = descendants(popoverRoot() ?? AXUIElementCreateSystemWide()).first(where: {
+        guard let currentRoot = popoverRoot(), let back = descendants(currentRoot).first(where: {
             attribute($0, kAXRoleAttribute) == "AXButton" &&
             attribute($0, kAXDescriptionAttribute).contains("返回")
         }) else { break }
@@ -1225,7 +1290,9 @@ case "sms-compose-send":
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         pressKey(9, flags: .maskCommand)
-        usleep(250_000)
+        usleep(150_000)
+        NSPasteboard.general.clearContents()
+        usleep(100_000)
         if attribute(element, kAXValueAttribute) == text { return }
         typeUnicode(text)
     }
@@ -1233,30 +1300,27 @@ case "sms-compose-send":
     paste("流量查询", into: bodyField)
     print("     number=\(attribute(numberField, kAXValueAttribute)) body=\(attribute(bodyField, kAXValueAttribute))")
     guard let send = descendants(popoverRoot() ?? root).first(where: {
-        attribute($0, kAXRoleAttribute) == "AXButton" &&
-        attribute($0, kAXDescriptionAttribute) == "发送"
+        let desc = attribute($0, kAXDescriptionAttribute)
+        return attribute($0, kAXRoleAttribute) == "AXButton" && (desc == "发送短信" || desc == "发送")
     }) else {
-        print("  FAIL 发送 button missing")
+        check("发送按钮存在", false, "发送 button missing")
         break
     }
     print("     send enabled=\(String(describing: boolAttribute(send, kAXEnabledAttribute))) size=\(Int(sizeOf(send).width))x\(Int(sizeOf(send).height)) origin=\(pointOf(send))")
-    // A real click inside the left half of the wide primary button. AXPress is accepted by
-    // the AX layer but does not always invoke a SwiftUI Button, and a centre click can be
-    // ambiguous if the panel is still settling.
     let origin = pointOf(send), size = sizeOf(send)
-    click(at: CGPoint(x: origin.x + 40, y: origin.y + size.height / 2))
+    click(at: CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2))
     let finished = waitFor(12) {
         guard let r = popoverRoot() else { return false }
         return descendants(r).contains {
             let text = attribute($0, kAXValueAttribute) + attribute($0, kAXDescriptionAttribute)
-            return text.contains("已发送给 10010") || text.contains("发送失败")
+            return isSMSSendStatus(text)
         }
     }
     let statusTexts = (popoverRoot().map { descendants($0).flatMap {
         [attribute($0, kAXValueAttribute), attribute($0, kAXDescriptionAttribute)]
     } }) ?? []
     check("撰写发送完成", finished,
-          statusTexts.first { $0.contains("已发送") || $0.contains("发送失败") } ?? "no status")
+          statusTexts.first(where: isSMSSendStatus) ?? "no status")
     print("     after-send texts: \(statusTexts.filter { !$0.isEmpty }.prefix(14))")
     // Return to the list, reopen 10010, and look for the outbound bubble.
     if let back = descendants(popoverRoot() ?? root).first(where: {
@@ -1282,30 +1346,33 @@ case "controls":
     pressKey(18, flags: .maskCommand); usleep(300_000)
     pressKey(20, flags: .maskCommand)   // ⌘3 → 控制
     usleep(700_000)
-    guard let root = popoverRoot() else { print("  FAIL no popover"); break }
-    // SSID rows expose their name through the accessibility label, not AXValue.
+    guard let root = popoverRoot() else { check("面板已打开", false, "no popover"); break }
+    // ControlsPage section order (top -> bottom): mobile, uplink, services, wifi, reboot, hardware.
+    // Because ControlsPage uses a LazyVStack, sweep across scroll positions to observe all sections.
     func texts() -> [String] {
         guard let r = popoverRoot() else { return [] }
         return descendants(r).flatMap { element -> [String] in
             [attribute(element, kAXValueAttribute), attribute(element, kAXDescriptionAttribute)]
         }
     }
-    let initial = texts()
-    check("上行模式矩阵可见", initial.contains { $0.contains("蜂窝上行") })
-    let primaryCount = descendants(root).filter {
+    let allSections = collectTextsAcrossScroll(root)
+    check("上行模式矩阵可见", allSections.contains { $0.contains("蜂窝上行") })
+    check("访客 Wi-Fi 默认折叠", allSections.contains { $0.contains("访客 Wi-Fi") && $0.contains("已折叠") })
+    check("风扇入口存在", allSections.contains { $0.contains("风扇模式：") })
+    check("指示灯与风扇无副描述", !allSections.contains { $0.contains("平衡散热与静音") || $0.contains("开启 · 关闭后熄灭") })
+    check("MLO 预留入口", allSections.contains { $0.contains("MLO 多链路聚合") })
+    check("定时重启时间单行", allSections.contains { $0.contains("定时重启，") && $0.contains("·") })
+
+    // Scroll to Wi-Fi section and check primary SSIDs + backup toggle.
+    let wifiToggle = findWithScroll {
+        attribute($0, kAXDescriptionAttribute).contains("访客 Wi-Fi")
+    }
+    let primaryCount = (popoverRoot().map(descendants) ?? []).filter {
         attribute($0, kAXRoleAttribute) == "AXButton" && attribute($0, kAXDescriptionAttribute).contains("点击改名")
     }.count
     check("主 SSID 常驻", primaryCount > 0)
-    check("访客 Wi-Fi 默认折叠", initial.contains { $0.contains("访客 Wi-Fi") && $0.contains("已折叠") })
-    check("风扇入口存在", initial.contains { $0.contains("风扇模式：") })
-    check("指示灯与风扇无副描述", !initial.contains { $0.contains("平衡散热与静音") || $0.contains("开启 · 关闭后熄灭") })
-    check("MLO 预留入口", initial.contains { $0.contains("MLO 多链路聚合") })
-    check("定时重启时间单行", initial.contains { $0.contains("定时重启，") && $0.contains("·") })
 
-    // Expand the backup channels.
-    if let toggle = descendants(root).first(where: {
-        attribute($0, kAXDescriptionAttribute).contains("访客 Wi-Fi")
-    }) {
+    if let toggle = wifiToggle {
         _ = AXUIElementPerformAction(toggle, kAXPressAction as CFString)
         usleep(600_000)
         let expandedCount = (popoverRoot().map(descendants) ?? []).filter {
@@ -1318,11 +1385,12 @@ case "controls":
         check("展开后出现访客 SSID", false, "toggle missing")
     }
 
-    // Expand the scheduled-reboot card.
-    let expandedBefore = texts().contains { $0.contains("重启时间") }
-    if let row = descendants(root).first(where: {
+    // Scroll to scheduled-reboot section and expand the card.
+    let rebootRow = findWithScroll {
         attribute($0, kAXDescriptionAttribute).contains("点击展开")
-    }) {
+    }
+    let expandedBefore = texts().contains { $0.contains("重启时间") }
+    if let row = rebootRow {
         _ = AXUIElementPerformAction(row, kAXPressAction as CFString)
         usleep(600_000)
     }
@@ -1352,19 +1420,23 @@ case "mobile":
     activateApp()
     pressKey(20, flags: .maskCommand)
     usleep(900_000)
-    guard let root = popoverRoot() else { print("  FAIL no popover"); break }
-    scrollPageToBottom(root)
-    let values = descendants(root).flatMap {
+    guard let root = popoverRoot() else { check("面板已打开", false, "no popover"); break }
+    // Mobile network is the first section at the top of ControlsPage; Network Services is third.
+    scrollPageToTop(root)
+    let topElements = descendants(root)
+    let topValues = topElements.flatMap {
         [attribute($0, kAXDescriptionAttribute), attribute($0, kAXValueAttribute)]
     }
-    check("移动网络区可见", values.contains("移动网络"))
-    check("飞行模式入口", values.contains("飞行模式"))
-    check("蜂窝数据入口", values.contains("蜂窝数据"))
-    check("天线不再使用开关", !descendants(root).contains {
+    check("移动网络区可见", topValues.contains("移动网络"))
+    check("飞行模式入口", topValues.contains("飞行模式"))
+    check("蜂窝数据入口", topValues.contains("蜂窝数据"))
+    check("天线不再使用开关", !topElements.contains {
         attribute($0, kAXRoleAttribute) == "AXCheckBox" && attribute($0, kAXDescriptionAttribute).contains("外置天线")
     })
-    check("网络服务入口", values.contains { $0.contains("DDNS 设置") } && values.contains { $0.contains("端口映射") })
-    guard let antenna = descendants(root).first(where: {
+    let servicesValues = collectTextsAcrossScroll(root)
+    check("网络服务入口", servicesValues.contains { $0.contains("DDNS 设置") } && servicesValues.contains { $0.contains("端口映射") })
+    scrollPageToTop(root)
+    guard let antenna = (popoverRoot().map(descendants) ?? []).first(where: {
         attribute($0, kAXRoleAttribute) == "AXButton" &&
         attribute($0, kAXDescriptionAttribute).hasPrefix("5G NR 外置天线：")
     }) else { check("天线弹出选择入口", false); break }
@@ -1385,12 +1457,12 @@ case "advanced":
     activateApp()
     pressKey(20, flags: .maskCommand)
     usleep(900_000)
-    guard let root = popoverRoot() else { print("  FAIL no popover"); break }
-    scrollPageToBottom(root)
-    guard let ddns = descendants(root).first(where: {
+    guard let root = popoverRoot() else { check("面板已打开", false, "no popover"); break }
+    // Network Services (DDNS / Port Mapping) is near the top of ControlsPage; locate with scroll from top.
+    guard let ddns = findWithScroll({
         attribute($0, kAXRoleAttribute) == "AXButton" &&
         attribute($0, kAXDescriptionAttribute).contains("DDNS 设置")
-    }) else { print("  FAIL DDNS row missing"); break }
+    }) else { check("DDNS 设置入口存在", false, "DDNS row missing"); break }
     _ = AXUIElementPerformAction(ddns, kAXPressAction as CFString)
     usleep(1_000_000)
     var page = descendants(popoverRoot() ?? root).flatMap {
@@ -1417,11 +1489,11 @@ case "advanced":
         attribute($0, kAXRoleAttribute) == "AXButton" &&
         attribute($0, kAXDescriptionAttribute).contains("返回上一级")
     }) { _ = AXUIElementPerformAction(back, kAXPressAction as CFString); usleep(700_000) }
-    guard let controls = popoverRoot() else { print("  FAIL controls missing"); break }
-    guard let ports = descendants(controls).first(where: {
+    guard let controls = popoverRoot() else { check("返回控制页", false, "controls missing"); break }
+    guard let ports = findWithScroll({
         attribute($0, kAXRoleAttribute) == "AXButton" &&
         attribute($0, kAXDescriptionAttribute).contains("端口映射")
-    }) else { print("  FAIL port row missing"); break }
+    }) else { check("端口映射入口存在", false, "port row missing"); break }
     _ = AXUIElementPerformAction(ports, kAXPressAction as CFString)
     usleep(1_000_000)
     page = descendants(popoverRoot() ?? controls).flatMap {
@@ -1466,7 +1538,7 @@ case "keys":
     }
     // Esc inside a drill-in page returns instead of closing the panel.
     pressKey(18, flags: .maskCommand); usleep(500_000)
-    if let detail = descendants(popoverRoot() ?? AXUIElementCreateSystemWide()).first(where: {
+    if let root = popoverRoot(), let detail = descendants(root).first(where: {
         attribute($0, kAXDescriptionAttribute) == "更多"
     }) {
         _ = AXUIElementPerformAction(detail, kAXPressAction as CFString)
@@ -1696,10 +1768,19 @@ case "screens":
 case "login-after":
     resetUI()
     openPopover()
-    guard let root = popoverRoot() else { print("  FAIL no popover"); break }
-    let texts = descendants(root).compactMap { attribute($0, kAXValueAttribute) as String? }
-    let connected = !texts.contains("连接你的 CPE")
+    guard let root = popoverRoot() else { check("面板已打开", false, "no popover"); break }
+    let all = descendants(root)
+    let items = all.flatMap { [attribute($0, kAXValueAttribute), attribute($0, kAXDescriptionAttribute)] }
+    let hasConnectButton = all.contains {
+        attribute($0, kAXRoleAttribute) == "AXButton" &&
+        ["连接", "正在连接", "Connect", "Connecting"].contains(attribute($0, kAXDescriptionAttribute)) &&
+        sizeOf($0).width > 200
+    }
+    let overviewMarkers = ["蜂窝信息", "实时速率", "网络流量", "Cellular", "Overview"]
+    let hasOverview = items.contains { text in overviewMarkers.contains { text.contains($0) } }
+    let connected = hasOverview && !hasConnectButton
     print("  state: \(connected ? "已登录" : "未登录")")
+    check("登录后进入已连接页面", connected)
     if connected {
         inventory("connected")
         for (index, name) in ["概览", "设备", "控制", "短信"].enumerated() {
@@ -1710,4 +1791,9 @@ case "login-after":
 
 default:
     print("usage: ui_probe [inventory|tabs|contextmenu|login-empty|esc|cmdw|cmdq|power|styles|external-click|setstyle|sms|a11y|controls|keys|login-extra|screens|login-after]")
+    exit(2)
+}
+
+if failureCount > 0 {
+    exit(1)
 }

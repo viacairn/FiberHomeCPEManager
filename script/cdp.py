@@ -17,7 +17,6 @@ import urllib.request
 from urllib.parse import urlparse
 
 import os
-from pathlib import Path
 from shutil import which
 
 
@@ -73,11 +72,12 @@ def page_target():
 
 
 def run_cdp(ws_url, calls):
-    """Drives the page over the WebSocket using the bundled Node runtime."""
+    """Drives the page over the WebSocket using Node."""
     node = _node_path()
     script = r"""
-const [wsUrl, callsJson] = process.argv.slice(1);
-const calls = JSON.parse(callsJson);
+const fs = require("fs");
+const [wsUrl] = process.argv.slice(1);
+const calls = JSON.parse(fs.readFileSync(0, "utf8"));
 const ws = new WebSocket(wsUrl);
 let index = 0;
 const results = [];
@@ -103,7 +103,8 @@ ws.onerror = (error) => { console.error("WS_ERROR", String(error.message ?? erro
 """
     try:
         completed = subprocess.run(
-            [node, "-e", script, ws_url, json.dumps(calls)],
+            [node, "-e", script, ws_url],
+            input=json.dumps(calls),
             capture_output=True, text=True, timeout=60,
         )
     except subprocess.TimeoutExpired:
@@ -118,7 +119,6 @@ def _node_path():
     candidates = [
         os.environ.get("CPE_NODE_PATH"),
         which("node"),
-        str(Path.home() / ".dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node"),
     ]
     for path in candidates:
         if not path:
@@ -151,10 +151,16 @@ def main(argv):
                 print(f"{target['url']}\n  {target['webSocketDebuggerUrl']}")
         return 0
     if command == "eval":
+        if len(argv) < 3:
+            print(__doc__)
+            return 1
         result = evaluate(argv[2])
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     if command == "navigate":
+        if len(argv) < 3:
+            print(__doc__)
+            return 1
         url = argv[2]
         parsed = urlparse(url)
         if parsed.hostname != DEVICE_HOST:

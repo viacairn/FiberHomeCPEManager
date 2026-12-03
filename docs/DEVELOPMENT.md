@@ -25,6 +25,8 @@
 
 脚本选择匹配的 SDK，将缓存放入构建目录。Release 在隔离目录中构建，移除设备测试环境变量，映射编译路径并剥离调试符号。主程序与 Widget 分别签名，再检查整体签名；开发探针和测试源码不进入应用包。
 
+在 macOS 14 上，沙盒化的 ad-hoc（临时）签名构建无法在主程序与 Widget 扩展之间共享 `group.*` App Group 容器；如需跨进程共享桌面磁贴数据，须使用带 Team ID 的签名身份并配置 `<TeamID>.<group>` 形式的 App Group 标识。
+
 ## 版本
 
 主程序与 Widget 的 `CFBundleShortVersionString`、`CFBundleVersion` 必须一致，About 从 Bundle 读取版本。同步更新 README 的当前版本与打包文件名说明。

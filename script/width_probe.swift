@@ -4,8 +4,8 @@ import ApplicationServices
 /// Width probes used by `verify-width.sh`.
 ///
 /// `menubar <n> <interval>` samples the menu-bar item width n times and fails if it ever
-/// changes. `window <n> <interval>` does the same for the popover window and also asserts
-/// it sits at the design's 350x580.
+/// changes. `window <n> <interval>` does the same for the popover window and asserts
+/// its size stays consistent and at least the design canvas of 350x606.
 
 func string(_ element: AXUIElement, _ key: String) -> String {
     var value: CFTypeRef?
@@ -49,7 +49,8 @@ func windowSizes() -> [CGSize] {
     return windows.compactMap { window in
         guard (window[kCGWindowOwnerName as String] as? String ?? "").contains("FiberHomeCPEManager"),
               let bounds = window[kCGWindowBounds as String] as? [String: Double],
-              let width = bounds["Width"], let height = bounds["Height"] else { return nil }
+              let width = bounds["Width"], let height = bounds["Height"],
+              width > 300, height > 300 else { return nil }
         return CGSize(width: width, height: height)
     }
 }
@@ -118,25 +119,34 @@ case "window":
         openPopover()
         Thread.sleep(forTimeInterval: 1.5)
     }
-    var observed: [String] = []
+    var observedSizes: [CGSize] = []
+    var observedLabels: [String] = []
     for _ in 0..<count {
         for size in windowSizes() {
             let text = String(format: "%.0fx%.0f", size.width, size.height)
-            if !observed.contains(text) { observed.append(text) }
+            if !observedLabels.contains(text) {
+                observedLabels.append(text)
+                observedSizes.append(size)
+            }
         }
         Thread.sleep(forTimeInterval: interval)
     }
-    print("window: observed sizes \(observed.joined(separator: ", "))")
-    guard !observed.isEmpty else {
+    print("window: observed sizes \(observedLabels.joined(separator: ", "))")
+    guard !observedSizes.isEmpty else {
         print("window: FAIL (no popover window found; open the menu-bar item first)")
         exit(1)
     }
-    let unexpected = observed.filter { $0 != "350x580" }
-    if unexpected.isEmpty {
-        print("window: PASS (popover stays 350x580)")
+    let tooSmall = observedSizes.filter { $0.width < 350 || $0.height < 606 }
+    if observedLabels.count == 1 && tooSmall.isEmpty {
+        print("window: PASS (popover stays consistent at \(observedLabels[0]), >= 350x606)")
         exit(0)
     }
-    print("window: FAIL (unexpected popover size: \(unexpected.joined(separator: ", ")))")
+    if !tooSmall.isEmpty {
+        let bad = tooSmall.map { String(format: "%.0fx%.0f", $0.width, $0.height) }.joined(separator: ", ")
+        print("window: FAIL (popover smaller than 350x606: \(bad))")
+        exit(1)
+    }
+    print("window: FAIL (popover size varied: \(observedLabels.joined(separator: ", ")))")
     exit(1)
 default:
     print("usage: width_probe [menubar|window] [count] [interval]")
