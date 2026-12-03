@@ -28,9 +28,14 @@ struct DDNSDraft {
     }
 
     var validationError: String? {
-        let provider = providerChoice == "Others" ? customProvider : providerChoice
-        guard [provider, hostname, username, password].allSatisfy({ !$0.isEmpty && $0.count <= 64 }) else {
-            return "服务商地址、域名、用户名和密码均须为 1–64 个字符。"
+        let provider = (providerChoice == "Others" ? customProvider : providerChoice)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let host = hostname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let user = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pass = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard [provider, host, user, pass].allSatisfy({ !$0.isEmpty && $0.count <= 64 }) else {
+            return L10n.t("服务商地址、域名、用户名和密码均须为 1–64 个字符。",
+                          "Provider, hostname, username, and password must each be 1–64 characters.")
         }
         return nil
     }
@@ -65,21 +70,36 @@ struct PortMappingDraft {
 
     func input(wans: [WANConnectionRef]) -> PortMappingInput? {
         guard let wan = wans.first(where: { $0.id == wanID }),
-              let firstInternal = Int(internalPort), let lastInternal = Int(internalEnd),
-              let firstExternal = Int(externalPort), let lastExternal = Int(externalEnd) else { return nil }
-        return PortMappingInput(wan: wan, localIP: localIP,
+              let firstInternal = Int(internalPort.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let lastInternal = Int(internalEnd.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let firstExternal = Int(externalPort.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let lastExternal = Int(externalEnd.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return nil
+        }
+        return PortMappingInput(wan: wan,
+                                localIP: localIP.trimmingCharacters(in: .whitespacesAndNewlines),
                                 internalPort: firstInternal, internalEnd: lastInternal,
                                 externalPort: firstExternal, externalEnd: lastExternal,
                                 proto: proto, enabled: enabled)
     }
 }
 
-
 @MainActor extension ShellModel {
+    var availableDDNSWANs: [WANConnectionRef] {
+        wanConnections.filter { wan in ddnsEntries.filter { $0.wan.id == wan.id }.count < 4 }
+    }
+
+    var availablePortMappingWANs: [WANConnectionRef] {
+        wanConnections.filter { wan in
+            portMappings.filter { $0.wan.id == wan.id }.count < PortMappingService.maxEntriesPerWAN
+        }
+    }
+
     func presentDDNSEditor(_ entry: DDNSEntry?) {
         guard data.isLive, !advancedBusy, !advancedSaving else { return }
         editingDDNS = entry
-        ddnsDraft = DDNSDraft(entry: entry, wans: wanConnections)
+        let candidateWANs = entry == nil ? (availableDDNSWANs.isEmpty ? wanConnections : availableDDNSWANs) : wanConnections
+        ddnsDraft = DDNSDraft(entry: entry, wans: candidateWANs)
         ddnsEditorPresented = true
     }
 
@@ -90,8 +110,11 @@ struct PortMappingDraft {
     func presentPortMappingEditor(_ entry: PortMappingEntry?) {
         guard data.isLive, !advancedBusy, !advancedSaving else { return }
         editingPortMapping = entry
-        portMappingDraft = entry.map { PortMappingDraft(entry: $0, wans: wanConnections) }
-            ?? PortMappingDraft(wans: wanConnections)
+        let candidateWANs = entry == nil
+            ? (availablePortMappingWANs.isEmpty ? wanConnections : availablePortMappingWANs)
+            : wanConnections
+        portMappingDraft = entry.map { PortMappingDraft(entry: $0, wans: candidateWANs) }
+            ?? PortMappingDraft(wans: candidateWANs)
         portMappingEditorPresented = true
     }
 

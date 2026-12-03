@@ -2,20 +2,10 @@ import SwiftUI
 import AppKit
 import FHCPECore
 
-/// Global chrome for the v2 layout: a 32 pt status header on top, a 52 pt floating tab bar
-/// at the bottom, and the page canvas between them.
-///
-/// The v1 layout put navigation at the top as a capsule row and device identity at the
-/// bottom as a footer. That inverted the natural reading order for a panel that drops down
-/// from the menu bar: identity belongs where the eye lands first, navigation where the thumb
-/// would be on a phone.
-
 // MARK: - Sub-page bar
 
-/// Compact bar for pushed pages: back, title, optional action.
-///
-/// The global header was removed by request, so drill-ins carry their own bar instead of
-/// borrowing chrome from the panel.
+/// Crisp shadcn subpage header bar: outline Back button, centered title, optional outline icon action,
+/// and 1pt bottom separator.
 public struct SubpageBar: View {
     public let title: String
     public let actionSymbol: String?
@@ -35,56 +25,47 @@ public struct SubpageBar: View {
     public var body: some View {
         ZStack {
             Text(title)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.primary)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(ShadcnTokens.foreground)
                 .lineLimit(1)
-                .padding(.horizontal, 72)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 80)
 
             HStack(spacing: 0) {
                 Button(action: onBack) {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 11, weight: .bold))
-                        Text("返回").font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(L10n.t("返回", "Back"))
+                            .font(.system(size: 11, weight: .medium))
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Theme.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.6))
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .accessibilityLabel("返回上一级")
+                .buttonStyle(ShadcnButtonStyle(.outline, size: .sm))
+                .accessibilityLabel(L10n.t("返回上一级", "Go back"))
 
                 Spacer(minLength: 0)
 
                 if let symbol = actionSymbol, let action = onAction {
                     Button(action: action) {
                         Image(systemName: symbol)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.inkSecondary)
-                            .frame(width: 26, height: 26)
-                            .background(Theme.surface, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.6))
-                            .contentShape(Capsule())
+                            .font(.system(size: 11.5, weight: .semibold))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ShadcnButtonStyle(.outline, size: .iconSm))
                     .accessibilityLabel(actionLabel ?? title)
                 }
             }
         }
         .padding(.horizontal, Theme.contentPadding)
-        .frame(height: 34)
+        .frame(height: 38)
         .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hairline).frame(height: 0.5)
+            ShadcnSeparator()
         }
     }
 }
 
 // MARK: - Bottom tab bar
 
-/// Floating glass tab bar: icon over label, live badges on Devices and SMS.
+/// Shadcn floating dock tab bar (`10pt` radius, `card` fill, crisp `1pt` border, subtle shadow).
 public struct BottomGlassTabBar: View {
     public struct Item: Identifiable {
         public let id: Int
@@ -100,73 +81,74 @@ public struct BottomGlassTabBar: View {
     public let deviceCount: Int?
     public let unread: Int?
 
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.fhcpemGlassEnabled) private var glassEnabled
-
     public init(items: [Item], selection: Binding<Int>, deviceCount: Int?, unread: Int?) {
         self.items = items; self._selection = selection
         self.deviceCount = deviceCount; self.unread = unread
     }
 
     public var body: some View {
-        HStack(spacing: 2) {
+        let dockShape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.card, style: .continuous)
+        HStack(spacing: 3) {
             ForEach(items) { item in
                 tab(item)
             }
         }
         .padding(4)
-        .background { container }
-        .contentShape(CapsulePanelShape(maxRadius: 999))
-        // Horizontal insets live in the bar; the shell owns the gap above and the inset
-        // below, so the bar is exactly tabBarHeight tall (44 pt content + 4 pt padding).
+        .background(ShadcnTokens.card, in: dockShape)
+        .overlay(dockShape.strokeBorder(ShadcnTokens.border, lineWidth: 1))
+        .shadow(color: ShadcnTokens.shadow, radius: 5, x: 0, y: 2)
+        .contentShape(dockShape)
         .padding(.horizontal, Theme.contentPadding)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("页面导航")
+        .accessibilityLabel(L10n.t("页面导航", "Page navigation"))
     }
 
     private func tab(_ item: Item) -> some View {
         let selected = item.id == selection
+        let pillShape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.chip, style: .continuous)
         return Button {
             selection = item.id
         } label: {
             VStack(spacing: 2) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: item.symbol)
-                        .font(.system(size: 14, weight: selected ? .bold : .medium))
-                        .frame(width: 22, height: 16)
+                        .font(.system(size: 13.5, weight: selected ? .semibold : .medium))
+                        .frame(width: 22, height: 15)
                     if let badge = badge(for: item) {
                         Text("\(badge.count)")
                             .font(.system(size: 8.5, weight: .bold).monospacedDigit())
-                            .foregroundStyle(badge.highlight ? .white : Theme.inkSecondary)
+                            .foregroundStyle(badge.highlight ? Color.white : ShadcnTokens.foreground)
                             .padding(.horizontal, 4.5)
                             .padding(.vertical, 1)
                             .background(
-                                Capsule().fill(badge.highlight ? Color.accentColor : Color.primary.opacity(0.14))
+                                Capsule().fill(badge.highlight ? ShadcnTokens.accent : ShadcnTokens.secondary)
                             )
-                            .offset(x: 9, y: -5)
+                            .overlay(
+                                Capsule().strokeBorder(badge.highlight ? .clear : ShadcnTokens.borderStrong, lineWidth: 0.5)
+                            )
+                            .offset(x: 10, y: -5)
                     }
                 }
                 Text(item.title)
-                    .font(.system(size: 9.5, weight: selected ? .bold : .semibold))
+                    .font(.system(size: 9.5, weight: selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            .foregroundStyle(selected ? Color.accentColor : Theme.inkSecondary)
+            .foregroundStyle(selected ? ShadcnTokens.accentInk : ShadcnTokens.mutedForeground)
             .frame(maxWidth: .infinity)
             .frame(height: Theme.tabBarHeight - 8)
             .background {
                 if selected {
-                    CapsulePanelShape(maxRadius: 999)
-                        .fill(Color.accentColor.opacity(0.15))
-                        .overlay(
-                            CapsulePanelShape(maxRadius: 999)
-                                .strokeBorder(Color.accentColor.opacity(0.32), lineWidth: 0.6)
-                        )
+                    pillShape
+                        .fill(ShadcnTokens.accentFill)
+                        .overlay(pillShape.strokeBorder(ShadcnTokens.accentBorder, lineWidth: 0.75))
                 }
             }
-            .contentShape(CapsulePanelShape(maxRadius: 999))
+            .contentShape(pillShape)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.title)
-        .accessibilityValue(selected ? "已选中" : "")
+        .accessibilityValue(selected ? L10n.t("已选中", "Selected") : "")
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
     }
 
@@ -177,20 +159,4 @@ public struct BottomGlassTabBar: View {
         default: return nil
         }
     }
-
-    @ViewBuilder private var container: some View {
-        let pill = CapsulePanelShape(maxRadius: 999)
-        Group {
-            if #available(macOS 26.0, *), glassEnabled, !reduceTransparency {
-                pill.fill(.clear).glassEffect(.regular, in: pill)
-            } else {
-                pill.fill(Theme.panelFill)
-                    .overlay(pill.inset(by: 0.5).strokeBorder(Theme.panelHighlight, lineWidth: 0.8))
-                    .overlay(pill.strokeBorder(Theme.hairlineStrong, lineWidth: 0.75))
-            }
-        }
-        .shadow(color: Theme.panelShadow, radius: 6, x: 0, y: 2)
-        .allowsHitTesting(false)
-    }
 }
-

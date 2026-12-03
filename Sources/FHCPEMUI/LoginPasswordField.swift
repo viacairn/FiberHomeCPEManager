@@ -13,18 +13,20 @@ struct LoginPasswordField: View {
     }
 
     var body: some View {
+        let placeholder = L10n.t("请输入管理员密码", "Enter admin password")
         Group {
             if secure {
-                SecureField("请输入管理员密码", text: normalizedText)
+                SecureField(placeholder, text: normalizedText)
             } else {
-                TextField("请输入管理员密码", text: normalizedText)
+                TextField(placeholder, text: normalizedText)
             }
         }
         .textFieldStyle(.plain)
         .textContentType(.password)
         .font(.system(size: 11.5))
+        .foregroundStyle(ShadcnTokens.foreground)
         .focused($focus, equals: .password)
-        .accessibilityLabel("密码")
+        .accessibilityLabel(L10n.t("密码", "Password"))
         .onSubmit(onSubmit)
     }
 }

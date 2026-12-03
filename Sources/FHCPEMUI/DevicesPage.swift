@@ -1,8 +1,8 @@
 import SwiftUI
 import FHCPECore
 
-/// Online devices: one ungrouped list, search + type filter on a single toolbar row,
-/// access type on the right, no dividers and no per-device invented rates.
+/// Online devices list with shadcn search input, access filter select, semantic badges,
+/// inline DHCP reservation sheet, and proper offline empty state.
 public struct DevicesPage: View {
     public let devices: [ConnectedDevice]
     public let isLive: Bool
@@ -17,7 +17,8 @@ public struct DevicesPage: View {
     @State private var glyphs = DeviceGlyphStore()
     @State private var glyphEntries: [String: DeviceGlyph] = [:]
     @State private var editingDevice: ConnectedDevice?
-    @State private var filterMenuOpen = false
+    @FocusState private var searchFocused: Bool
+    @State private var searchHovering = false
 
     public init(devices: [ConnectedDevice], isLive: Bool,
                 query: Binding<String>, filter: Binding<AccessFilter>,
@@ -38,10 +39,10 @@ public struct DevicesPage: View {
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .all: "全部"
-            case .wifi24G: "2.4Ghz"
-            case .wifi5G: "5.0Ghz"
-            case .wired: "以太网"
+            case .all: L10n.t("全部", "All")
+            case .wifi24G: "2.4 GHz"
+            case .wifi5G: "5 GHz"
+            case .wired: L10n.t("以太网", "Ethernet")
             }
         }
         func matches(_ device: ConnectedDevice) -> Bool {
@@ -68,144 +69,121 @@ public struct DevicesPage: View {
 
     public var body: some View {
         let shown = filtered
-        deviceCanvas(shown)
+        VStack(spacing: 10) {
+            toolbar(shownCount: shown.count)
+                .padding(.horizontal, Theme.contentPadding)
+                .padding(.top, 10)
+            list(shown)
+        }
         .sheet(item: $editingDevice) { device in
-            DHCPReservationEditor(device: device, isLive: isLive, onSave: onReserveIP)
+            DHCPReservationEditor(
+                device: device,
+                existingReservation: reservation(for: device),
+                isLive: isLive,
+                onSave: onReserveIP
+            )
         }
         .onChange(of: isLive) { _, live in
-            if !live { editingDevice = nil; filterMenuOpen = false }
+            if !live { editingDevice = nil }
         }
     }
 
-    @ViewBuilder private func deviceCanvas(_ shown: [ConnectedDevice]) -> some View {
-        if #available(macOS 26.0, *) {
-            list(shown)
-                .safeAreaBar(edge: .top, spacing: 12) {
-                    toolbar(shownCount: shown.count).padding(.horizontal, Theme.contentPadding)
-                }
-                .scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            list(shown)
-                .safeAreaInset(edge: .top, spacing: 12) {
-                    toolbar(shownCount: shown.count).padding(.horizontal, Theme.contentPadding)
-                }
-        }
-    }
-
-    /// One compact row: search and a capsule opening the same popover style as fan control.
     private func toolbar(shownCount: Int) -> some View {
         HStack(spacing: 8) {
             searchField(summary: summary(shownCount: shownCount))
-            accessFilterMenu
+            accessFilterSelect
         }
     }
 
     private func searchField(summary: String) -> some View {
-        HStack(spacing: 6) {
+        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
+        return HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Theme.inkSecondary)
-            TextField("搜索名称或 IP", text: $query)
+                .foregroundStyle(ShadcnTokens.mutedForeground)
+            TextField(L10n.t("搜索名称或 IP", "Search name or IP"), text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))
-                .foregroundStyle(.primary)
+                .foregroundStyle(ShadcnTokens.foreground)
+                .focused($searchFocused)
                 .accessibilityIdentifier("device-search")
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.inkMuted)
+                        .font(.system(size: 11))
+                        .foregroundStyle(ShadcnTokens.subtleForeground)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("清除搜索")
+                .accessibilityLabel(L10n.t("清除搜索", "Clear search"))
             }
-            Spacer(minLength: 0)
             Text(summary)
                 .font(.system(size: 10, weight: .medium).monospacedDigit())
-                .foregroundStyle(Theme.inkSecondary)
-                .lineLimit(1)
+                .foregroundStyle(ShadcnTokens.mutedForeground)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2)
+                .background(ShadcnTokens.muted, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .fixedSize()
         }
-        .padding(.horizontal, 10)
-        .frame(height: 28)
-        .background(Theme.panelFill, in: CapsulePanelShape(maxRadius: 999))
-        .overlay(CapsulePanelShape(maxRadius: 999)
-            .strokeBorder(Theme.hairlineStrong, lineWidth: 0.75))
+        .padding(.leading, 9)
+        .padding(.trailing, 6)
+        .frame(height: 30)
+        .background(ShadcnTokens.inputBackground, in: shape)
+        .overlay(
+            shape.strokeBorder(
+                searchFocused ? ShadcnTokens.accent
+                    : (searchHovering ? ShadcnTokens.borderStrong : ShadcnTokens.border),
+                lineWidth: searchFocused ? 1.25 : 1
+            )
+        )
+        .overlay(
+            shape.inset(by: -1.5).stroke(searchFocused ? ShadcnTokens.ring : .clear, lineWidth: 2)
+        )
+        .onHover { searchHovering = $0 }
     }
 
-    private var accessFilterMenu: some View {
-        Button { filterMenuOpen.toggle() } label: {
-            HStack(spacing: 5) {
-                Text(filter.title)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-            }
-            .foregroundStyle(filter == .all ? Theme.inkSecondary : Color.accentColor)
-            .padding(.horizontal, 10)
-            .frame(width: 88, height: 28)
-            .contentShape(Capsule())
+    private var accessFilterSelect: some View {
+        let options = AccessFilter.allCases.map { item in
+            let countText = isLive
+                ? L10n.t("\(devices.lazy.filter(item.matches).count) 台", "\(devices.lazy.filter(item.matches).count)")
+                : "—"
+            return ShadcnSelect<AccessFilter>.Option(id: item, title: item.title, detail: countText)
         }
-        .buttonStyle(.plain)
-        .background(Theme.panelFill, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.hairlineStrong, lineWidth: 0.75))
-        .popover(isPresented: $filterMenuOpen, arrowEdge: .top) {
-            VStack(spacing: 2) {
-                ForEach(AccessFilter.allCases) { item in
-                    let count = isLive ? "\(devices.lazy.filter(item.matches).count) 台" : "—"
-                    Button {
-                        filterMenuOpen = false
-                        filter = item
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(item.title).font(.system(size: 11))
-                            Spacer(minLength: 0)
-                            Text(count)
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(Theme.inkSecondary)
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Color.accentColor)
-                                .opacity(filter == item ? 1 : 0)
-                                .frame(width: 12)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(width: 144, height: 24)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.title)，\(count)")
-                    .accessibilityValue(filter == item ? "已选择" : "")
-                }
-            }
-            .padding(6)
-        }
-        .accessibilityLabel("接入类型筛选")
-        .accessibilityValue(isLive ? filter.title : "\(filter.title)，未连接")
+        return ShadcnSelect(
+            options: options,
+            selection: $filter,
+            minWidth: 96,
+            popoverWidth: 168,
+            height: 30,
+            arrowEdge: .bottom,
+            highlightActive: filter != .all
+        )
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(L10n.t("接入类型筛选", "Filter by connection type"))
+        .accessibilityValue(isLive ? filter.title : L10n.t("\(filter.title)，未连接", "\(filter.title), Offline"))
         .accessibilityIdentifier("device-access-filter")
     }
 
     private func summary(shownCount: Int) -> String {
         guard isLive else { return "—" }
         let total = devices.count
-        return query.isEmpty && filter == .all ? "\(shownCount) 台" : "\(shownCount)/\(total) 台"
+        return query.isEmpty && filter == .all
+            ? L10n.t("\(shownCount) 台", "\(shownCount)")
+            : L10n.t("\(shownCount)/\(total) 台", "\(shownCount)/\(total)")
     }
 
     private func list(_ shown: [ConnectedDevice]) -> some View {
-        return ScrollView(.vertical) {
-            if !isLive {
-                Color.clear.frame(height: 0)
-            } else if shown.isEmpty {
+        ScrollView(.vertical) {
+            if !isLive || shown.isEmpty {
                 emptyState
                     .padding(.horizontal, Theme.contentPadding)
+                    .padding(.top, 18)
             } else {
-                Panel(padding: 6, spacing: 0) {
+                ShadcnCard(padding: 4, spacing: 0) {
                     ForEach(shown) { device in
+                        let reserved = reservation(for: device) != nil
                         DeviceRow(device: device,
                                   symbol: glyphs.glyph(for: device, in: glyphEntries)?.symbol ?? device.systemSymbol,
-                                  isReserved: isReserved(device))
+                                  isReserved: reserved)
                             .accessibilityHidden(true)
                             .overlay {
                                 DeviceContextMenu(
@@ -217,20 +195,17 @@ public struct DevicesPage: View {
                                         glyphs.assign(glyph, to: device)
                                         glyphEntries = glyphs.all()
                                     },
-                                    isReserved: isReserved(device),
+                                    isReserved: reserved,
                                     canRemoveReservation: onRemoveReservation != nil && !removingReservation,
                                     onRemove: removeReservation)
                             }
                         if device.id != shown.last?.id {
-                            Rectangle()
-                                .fill(Theme.hairline)
-                                .frame(height: 0.5)
-                                .padding(.leading, 44)
-                                .padding(.trailing, 8)
+                            ShadcnSeparator(leadingInset: 46, trailingInset: 8)
                         }
                     }
                 }
                 .padding(.horizontal, Theme.contentPadding)
+                .padding(.bottom, Theme.contentPadding)
             }
         }
         .scrollIndicators(.automatic)
@@ -247,11 +222,11 @@ public struct DevicesPage: View {
         glyphEntries = glyphs.all()
     }
 
-    private func isReserved(_ device: ConnectedDevice) -> Bool {
-        guard let mac = device.mac else { return false }
+    private func reservation(for device: ConnectedDevice) -> DHCPReservation? {
+        guard let mac = device.mac else { return nil }
         let normalized = mac.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "-", with: ":").uppercased()
-        return reservations.contains { $0.mac == normalized }
+        return reservations.first { $0.mac == normalized }
     }
 
     private func removeReservation(_ device: ConnectedDevice) {
@@ -269,44 +244,40 @@ public struct DevicesPage: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 6) {
-            Image(systemName: isLive ? "magnifyingglass" : "wifi.slash")
-                .font(.system(size: 20, weight: .light))
-                .foregroundStyle(Theme.inkMuted)
-            Text(isLive ? "没有匹配的设备" : "暂无在线设备数据")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Theme.inkSecondary)
-            if isLive && (!query.isEmpty || filter != .all) {
-                Text("试试其他名称或接入类型").font(Theme.footnote).foregroundStyle(Theme.inkMuted)
-            } else {
-                Button("重新读取", action: onReload)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.tint)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 46)
+        let isFiltered = isLive && (!query.isEmpty || filter != .all)
+        return ShadcnEmptyState(
+            symbol: isLive ? "magnifyingglass" : "wifi.slash",
+            title: isLive
+                ? L10n.t("没有匹配的设备", "No Matching Devices")
+                : L10n.t("设备已断开连接", "Device Disconnected"),
+            subtitle: isFiltered
+                ? L10n.t("试试其他关键词或接入类型筛选", "Try a different search term or connection filter.")
+                : (isLive
+                   ? L10n.t("当前没有读取到在线终端设备", "No connected LAN clients were reported.")
+                   : L10n.t("连接路由器后可查看和管理在线设备", "Connect to your CPE to view and manage connected devices.")),
+            actionTitle: isFiltered ? nil : L10n.t("重新读取", "Reload"),
+            onAction: isFiltered ? nil : onReload
+        )
     }
 }
 
 private struct DHCPReservationEditor: View {
     let device: ConnectedDevice
+    let existingReservation: DHCPReservation?
     let isLive: Bool
     let onSave: (@MainActor (ConnectedDevice, String) async throws -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.appNotices) private var notices
     @State private var ip: String
     @State private var saving = false
     @State private var saveError: String?
-    @FocusState private var ipFocused: Bool
 
-    init(device: ConnectedDevice, isLive: Bool,
+    init(device: ConnectedDevice, existingReservation: DHCPReservation?, isLive: Bool,
          onSave: (@MainActor (ConnectedDevice, String) async throws -> Void)?) {
         self.device = device
+        self.existingReservation = existingReservation
         self.isLive = isLive
         self.onSave = onSave
-        self._ip = State(initialValue: device.ip)
+        self._ip = State(initialValue: existingReservation?.ip ?? device.ip)
     }
 
     private var validationError: String? {
@@ -319,64 +290,65 @@ private struct DHCPReservationEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.m) {
-            PanelHeading("设置固定 IP")
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(existingReservation == nil
+                 ? L10n.t("设置固定 IP", "Assign Static IP")
+                 : L10n.t("修改固定 IP", "Edit Static IP"))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(ShadcnTokens.foreground)
+
+            ShadcnCard(padding: 10, spacing: 3) {
                 Text(device.name)
                     .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(ShadcnTokens.foreground)
                     .lineLimit(1)
                 Text(device.mac ?? "—")
                     .font(.system(size: 10.5).monospaced())
-                    .foregroundStyle(Theme.inkSecondary)
+                    .foregroundStyle(ShadcnTokens.mutedForeground)
                     .textSelection(.enabled)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("IPv4 地址")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.inkSecondary)
-                TextField("192.168.8.120", text: $ip)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 11.5).monospacedDigit())
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(Theme.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(ipFocused ? Color.accentColor.opacity(0.65) : Theme.hairlineStrong,
-                                                   lineWidth: 0.75))
-                    .focused($ipFocused)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(L10n.t("IPv4 地址", "IPv4 Address"))
+                    .font(Theme.label)
+                    .foregroundStyle(ShadcnTokens.mutedForeground)
+                ShadcnInput("192.168.8.120", text: $ip, monospaced: true, height: 30, onSubmit: save)
                     .disabled(saving)
-                    .accessibilityLabel("固定 IPv4 地址")
-                    .onSubmit(save)
-                Text("在路由器中为此设备保留 IP，续租或重新连接后生效。")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.inkMuted)
+                    .accessibilityLabel(L10n.t("固定 IPv4 地址", "Static IPv4 Address"))
+                Text(L10n.t("在路由器中为此设备保留 IP，续租或重新连接后生效。",
+                            "Reserves this IP on the router; takes effect on DHCP renewal or reconnect."))
+                    .font(Theme.footnote)
+                    .foregroundStyle(ShadcnTokens.subtleForeground)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: Theme.Space.s) {
-                Button("取消") { dismiss() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.inkSecondary)
+
+            if let displayedError = saveError ?? validationError {
+                ShadcnAlert(.destructive, message: displayedError)
+            }
+
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(L10n.t("取消", "Cancel")) { dismiss() }
+                    .buttonStyle(ShadcnButtonStyle(.outline, size: .sm))
                     .keyboardShortcut(.cancelAction)
                     .disabled(saving)
-                Spacer(minLength: 0)
                 if saving {
                     ProgressView().controlSize(.mini)
                 }
                 Button(action: save) {
-                    Text(saving ? "正在保存…" : "保存固定 IP")
-                        .frame(width: 110)
+                    Text(saving ? L10n.t("正在保存…", "Saving…") : L10n.t("保存固定 IP", "Save Static IP"))
                 }
-                .buttonStyle(PrimaryButtonStyle())
+                .buttonStyle(ShadcnButtonStyle(.primary, size: .sm))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!isLive || saving || onSave == nil || validationError != nil)
             }
+            .padding(.top, 2)
         }
         .padding(Theme.contentPadding)
         .frame(width: Theme.compactWidth - 32)
+        .background(ShadcnTokens.card)
         .interactiveDismissDisabled(saving)
-        .onAppear { ipFocused = true }
         .onChange(of: ip) { _, _ in saveError = nil }
-        .appReminder(saveError ?? validationError)
         .appNoticeOverlay(top: 36)
     }
 
@@ -404,128 +376,107 @@ private struct DeviceRow: View {
     @State private var hovering = false
 
     var body: some View {
-        let rowShape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+        let rowShape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
         let style = accessStyle
-        HStack(spacing: Theme.Space.s) {
+        HStack(spacing: 9) {
             ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
                     .fill(style.iconBackground)
                     .frame(width: 30, height: 30)
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
                     .strokeBorder(style.border, lineWidth: 0.75)
                     .frame(width: 30, height: 30)
                 Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(style.foreground)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 HStack(spacing: 5) {
                     Text(device.name)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(ShadcnTokens.foreground)
                         .lineLimit(1)
                     if isReserved {
-                        Label("固定 IP", systemImage: "pin.fill")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.10), in: Capsule())
-                            .fixedSize()
+                        ShadcnBadge(L10n.t("固定 IP", "Static IP"), variant: .accent, symbol: "pin.fill", compact: true)
                     }
                 }
                 HStack(spacing: 4) {
                     Text(device.ip)
                         .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(Theme.inkSecondary)
+                        .foregroundStyle(ShadcnTokens.mutedForeground)
                         .lineLimit(1)
                     if let duration = Self.onlineText(device.onlineSeconds) {
                         Text("·")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Theme.inkMuted)
+                            .foregroundStyle(ShadcnTokens.subtleForeground)
                         Text(duration)
                             .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(Theme.inkMuted)
+                            .foregroundStyle(ShadcnTokens.subtleForeground)
                             .lineLimit(1)
                     }
                 }
             }
-            Spacer(minLength: Theme.Space.s)
-            Text(device.access.title)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(style.foreground)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(style.badgeBackground, in: Capsule())
-                .overlay(Capsule().strokeBorder(style.border, lineWidth: 0.75))
+            Spacer(minLength: 6)
+            ShadcnBadge(accessTitle, variant: style.badgeVariant, compact: true)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity)
-        .background(hovering ? Theme.surfaceHover : .clear, in: rowShape)
+        .background(hovering ? ShadcnTokens.cardHover : .clear, in: rowShape)
         .onHover { value in withAnimation(Theme.quick) { hovering = value } }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(device.name)，\(device.ip)，\(device.access.title)")
+        .accessibilityLabel("\(device.name), \(device.ip), \(accessTitle)")
+    }
+
+    private var accessTitle: String {
+        switch device.access {
+        case .wifi5G: "5 GHz"
+        case .wifi24G: "2.4 GHz"
+        case .wired: L10n.t("以太网", "Ethernet")
+        case .unknown: device.access.title
+        }
     }
 
     private struct AccessVisualStyle {
         let foreground: Color
         let iconBackground: Color
-        let badgeBackground: Color
         let border: Color
+        let badgeVariant: ShadcnBadgeVariant
     }
 
     private var accessStyle: AccessVisualStyle {
         switch device.access {
         case .wifi5G:
-            let fg = Color(nsColor: NSColor(name: nil) { a in
-                a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor(srgbRed: 0.42, green: 0.72, blue: 1.00, alpha: 1.0)
-                    : NSColor(srgbRed: 0.04, green: 0.35, blue: 0.84, alpha: 1.0)
-            })
             return AccessVisualStyle(
-                foreground: fg,
-                iconBackground: fg.opacity(0.14),
-                badgeBackground: fg.opacity(0.13),
-                border: fg.opacity(0.32)
+                foreground: ShadcnTokens.accentInk,
+                iconBackground: ShadcnTokens.accentFill,
+                border: ShadcnTokens.accentBorder,
+                badgeVariant: .accent
             )
         case .wifi24G:
-            let fg = Color(nsColor: NSColor(name: nil) { a in
-                a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor(srgbRed: 0.30, green: 0.86, blue: 0.76, alpha: 1.0)
-                    : NSColor(srgbRed: 0.02, green: 0.46, blue: 0.40, alpha: 1.0)
-            })
             return AccessVisualStyle(
-                foreground: fg,
-                iconBackground: fg.opacity(0.14),
-                badgeBackground: fg.opacity(0.13),
-                border: fg.opacity(0.32)
+                foreground: ShadcnTokens.positiveInk,
+                iconBackground: ShadcnTokens.positiveFill,
+                border: ShadcnTokens.positiveBorder,
+                badgeVariant: .success
             )
         case .wired:
-            let fg = Color(nsColor: NSColor(name: nil) { a in
-                a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor(srgbRed: 0.72, green: 0.76, blue: 0.92, alpha: 1.0)
-                    : NSColor(srgbRed: 0.22, green: 0.26, blue: 0.44, alpha: 1.0)
-            })
             return AccessVisualStyle(
-                foreground: fg,
-                iconBackground: fg.opacity(0.14),
-                badgeBackground: fg.opacity(0.13),
-                border: fg.opacity(0.32)
+                foreground: ShadcnTokens.wiredInk,
+                iconBackground: ShadcnTokens.wiredFill,
+                border: ShadcnTokens.wiredBorder,
+                badgeVariant: .wired
             )
         case .unknown:
             return AccessVisualStyle(
-                foreground: Theme.inkSecondary,
-                iconBackground: Color.primary.opacity(0.08),
-                badgeBackground: Color.primary.opacity(0.08),
-                border: Theme.hairlineStrong
+                foreground: ShadcnTokens.mutedForeground,
+                iconBackground: ShadcnTokens.muted,
+                border: ShadcnTokens.border,
+                badgeVariant: .secondary
             )
         }
     }
 
-    /// Compact online duration: `12 分` / `3 小时` / `2 天`.
     static func onlineText(_ seconds: TimeInterval?) -> String? {
         guard let seconds, seconds > 0 else { return nil }
         return MetricFormatter.formatDuration(seconds)?

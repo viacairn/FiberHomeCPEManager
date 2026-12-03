@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import FHCPECore
 
 public enum AppNoticeTone: Equatable, Sendable { case info, success, error }
 
@@ -117,14 +118,19 @@ struct AppNoticeStack: View {
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        if !center.notices.isEmpty {
-            if contentHeight > 200 {
-                ScrollView(.vertical) { bubbles }
-                    .scrollIndicators(.hidden)
-                    .frame(height: 200)
-            } else {
-                bubbles
+        Group {
+            if !center.notices.isEmpty {
+                if contentHeight > 200 {
+                    ScrollView(.vertical) { bubbles }
+                        .scrollIndicators(.hidden)
+                        .frame(height: 200)
+                } else {
+                    bubbles
+                }
             }
+        }
+        .onChange(of: center.notices.isEmpty) { _, isEmpty in
+            if isEmpty { contentHeight = 0 }
         }
     }
 
@@ -132,58 +138,52 @@ struct AppNoticeStack: View {
         VStack(spacing: 6) {
             ForEach(center.notices.reversed()) { notice in bubble(notice) }
         }
-        .padding(6)
+        .padding(.vertical, 4)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
     }
 
     private func bubble(_ notice: AppNotice) -> some View {
-        let tint: Color = switch notice.tone {
-        case .info: .accentColor
-        case .success: Theme.positive
-        case .error: Theme.negative
+        let style: (fg: Color, border: Color, symbol: String) = switch notice.tone {
+        case .info: (ShadcnTokens.accentInk, ShadcnTokens.accentBorder, "info.circle.fill")
+        case .success: (ShadcnTokens.positiveInk, ShadcnTokens.positiveBorder, "checkmark.circle.fill")
+        case .error: (ShadcnTokens.destructiveInk, ShadcnTokens.destructiveBorder, "exclamationmark.octagon.fill")
         }
-        let symbol = switch notice.tone {
-        case .info: "info.circle.fill"
-        case .success: "checkmark.circle.fill"
-        case .error: "exclamationmark.triangle.fill"
-        }
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        return HStack(alignment: .top, spacing: 7) {
-            Image(systemName: symbol)
+        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.card, style: .continuous)
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: style.symbol)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(height: 22)
+                .foregroundStyle(style.fg)
+                .frame(height: 20)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(notice.message)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(ShadcnTokens.foreground)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                    .padding(.top, 3)
+                    .padding(.top, 2)
                 if let title = notice.actionTitle, let action = notice.action {
                     Button(title) { center.dismiss(notice.id); action() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.tint)
+                        .buttonStyle(ShadcnButtonStyle(.outline, size: .xs))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button { center.dismiss(notice.id) } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Theme.inkSecondary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Circle())
+                    .foregroundStyle(ShadcnTokens.mutedForeground)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("关闭提醒")
-            .accessibilityLabel("关闭提醒")
+            .help(L10n.t("关闭提醒", "Dismiss notification"))
+            .accessibilityLabel(L10n.t("关闭提醒", "Dismiss notification"))
         }
-        .padding(9)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: shape)
-        .background(Theme.surface, in: shape)
-        .overlay(shape.strokeBorder(tint.opacity(0.28), lineWidth: 0.75))
-        .shadow(color: Color.black.opacity(0.12), radius: 6, y: 3)
+        .background(ShadcnTokens.card, in: shape)
+        .overlay(shape.strokeBorder(style.border, lineWidth: 1))
+        .shadow(color: ShadcnTokens.shadow, radius: 6, x: 0, y: 3)
     }
 }
