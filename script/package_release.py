@@ -116,9 +116,15 @@ def audit_app(app, plan, architectures):
 
 def resolve_sdkroot(env=None):
     configured = (os.environ if env is None else env).get("SDKROOT")
-    if configured:
-        return configured
     pinned_sdk = Path("/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk")
+    if configured:
+        if pinned_sdk.is_dir() and configured in {
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX27.sdk",
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX27.0.sdk",
+        }:
+            return str(pinned_sdk)
+        return configured
     if pinned_sdk.is_dir():
         return str(pinned_sdk)
     return run("xcrun", "--show-sdk-path", capture=True).decode().strip()
@@ -143,7 +149,8 @@ def build_app(work, destination_dir, names, architectures):
     env["TMPDIR"] = str(work)
     env["MACOSX_DEPLOYMENT_TARGET"] = "14.0"
     build = ["swift", "build", "--build-system", "swiftbuild", "--disable-sandbox", "--disable-keychain",
-             "--configuration", "release", "--scratch-path", str(work / ".build")]
+             "--configuration", "release", "--scratch-path", str(work / ".build"),
+             "--sdk", env["SDKROOT"]]
     for arch in architectures:
         build.extend(["--arch", arch])
     # Map compiler-origin paths as well as compiling from a non-personal temporary root.

@@ -168,6 +168,12 @@ class PackageReleaseTests(unittest.TestCase):
 
     def test_resolve_sdkroot_respects_caller_override(self):
         self.assertEqual(release.resolve_sdkroot({"SDKROOT": "/custom/MacOSX.sdk"}), "/custom/MacOSX.sdk")
+        pinned = Path("/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk")
+        if pinned.is_dir():
+            self.assertEqual(
+                release.resolve_sdkroot({"SDKROOT": "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"}),
+                str(pinned),
+            )
 
     def test_unmount_falls_back_to_force_detach_and_preserves_original_error(self):
         calls = []
