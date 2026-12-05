@@ -136,4 +136,18 @@ struct LoginPasswordTests {
             }
         }
     }
+
+    @Test(arguments: [false, true]) func passwordFieldRestrictsToRomanInputSourcesAndStripsCJK(_ revealed: Bool) throws {
+        var password = ""
+        try withPasswordField(password: Binding(get: { password }, set: { password = $0 }),
+                              revealed: revealed) { field, editor in
+            #expect((field.cell as? NSTextFieldCell)?.allowedInputSourceLocales == [NSAllRomanInputSourcesLocaleIdentifier])
+            #expect(editor.allowedInputSourceLocales == [NSAllRomanInputSourcesLocaleIdentifier])
+            editor.selectAll(nil)
+            editor.insertText("中文Abc123！", replacementRange: editor.selectedRange())
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+            #expect(password == "Abc123!")
+            #expect(field.stringValue == "Abc123!")
+        }
+    }
 }

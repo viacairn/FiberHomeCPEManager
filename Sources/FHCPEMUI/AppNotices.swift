@@ -143,35 +143,35 @@ struct AppNoticeStack: View {
     }
 
     private func bubble(_ notice: AppNotice) -> some View {
-        let style: (fg: Color, border: Color, symbol: String) = switch notice.tone {
-        case .info: (ShadcnTokens.accentInk, ShadcnTokens.accentBorder, "info.circle.fill")
-        case .success: (ShadcnTokens.positiveInk, ShadcnTokens.positiveBorder, "checkmark.circle.fill")
-        case .error: (ShadcnTokens.destructiveInk, ShadcnTokens.destructiveBorder, "exclamationmark.octagon.fill")
+        let style: (fg: Color, tint: Color, border: Color, symbol: String) = switch notice.tone {
+        case .info: (LiquidTokens.signalInk, LiquidTokens.signal.opacity(0.10), LiquidTokens.signalBorder, "info.circle.fill")
+        case .success: (LiquidTokens.jadeInk, LiquidTokens.jadeFill, LiquidTokens.jadeBorder, "checkmark.circle.fill")
+        case .error: (LiquidTokens.vermilionInk, LiquidTokens.vermilionFill, LiquidTokens.vermilionBorder, "exclamationmark.octagon.fill")
         }
-        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.card, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.card, style: .continuous)
         return HStack(alignment: .top, spacing: 8) {
             Image(systemName: style.symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(style.fg)
                 .frame(height: 20)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(notice.message)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(ShadcnTokens.foreground)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(LiquidTokens.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .padding(.top, 2)
                 if let title = notice.actionTitle, let action = notice.action {
                     Button(title) { center.dismiss(notice.id); action() }
-                        .buttonStyle(ShadcnButtonStyle(.outline, size: .xs))
+                        .buttonStyle(LiquidButtonStyle(.glass, size: .xs, pill: true))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button { center.dismiss(notice.id) } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(ShadcnTokens.mutedForeground)
+                    .foregroundStyle(LiquidTokens.inkSecondary)
                     .frame(width: 20, height: 20)
                     .contentShape(Rectangle())
             }
@@ -179,11 +179,10 @@ struct AppNoticeStack: View {
             .help(L10n.t("关闭提醒", "Dismiss notification"))
             .accessibilityLabel(L10n.t("关闭提醒", "Dismiss notification"))
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ShadcnTokens.card, in: shape)
-        .overlay(shape.strokeBorder(style.border, lineWidth: 1))
-        .shadow(color: ShadcnTokens.shadow, radius: 6, x: 0, y: 3)
+        .liquidGlass(in: shape, tint: style.tint, fallbackFill: LiquidTokens.cardProminent, shadowRadius: 10)
+        .overlay(shape.strokeBorder(style.border, lineWidth: 0.85))
     }
 }

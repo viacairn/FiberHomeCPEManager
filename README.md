@@ -1,77 +1,82 @@
 # FiberHome CPE Manager
 
-烽火 CPE 的原生 macOS 菜单栏管理工具。查看蜂窝信号、网速、在线设备和短信，也可以直接管理常用网络与硬件设置。
+A native macOS desktop utility for FiberHome 5G CPE routers, built with Swift, SwiftUI, and AppKit in a high-density Liquid Glass interface. Monitor live 5G NR / LTE RF telemetry, real-time throughput, connected LAN clients, and SMS messages, and configure cellular locks, Wi-Fi, DDNS, port forwarding, and hardware controls directly over your local network.
 
-当前版本 **1.0-Beta** · Apple Silicon · macOS 14 及以上 · Apache-2.0
+Current version **1.1** · Apple Silicon · macOS 14+ (native Liquid Glass on macOS 26+) · Apache-2.0
 
-## 界面预览
+## Interface Preview
 
-| 概览 | 设备 |
+| Home | Cellular |
 | --- | --- |
-| <img src="docs/images/overview.png" width="350" alt="使用模拟数据的概览页面"> | <img src="docs/images/devices.png" width="350" alt="使用模拟数据的设备页面"> |
-| 控制 | 短信 |
-| <img src="docs/images/controls.png" width="350" alt="使用模拟数据的控制页面"> | <img src="docs/images/sms.png" width="350" alt="使用模拟数据的短信页面"> |
+| <img src="docs/images/overview.png" width="460" alt="Home workspace with live RF telemetry and throughput waveforms"> | <img src="docs/images/cellular.png" width="460" alt="Cellular workspace with serving/neighbor cells and band/cell locking"> |
+| Devices | Device Management |
+| <img src="docs/images/devices.png" width="460" alt="Devices workspace with search, access filtering, icons, and DHCP static IP reservations"> | <img src="docs/images/controls.png" width="460" alt="Device Management workspace with uplink mode, Wi-Fi, hardware controls, DDNS, and port forwarding"> |
+| Messages | Settings & Themes |
+| <img src="docs/images/sms.png" width="460" alt="Two-pane SMS workspace"> | <img src="docs/images/settings.png" width="460" alt="Settings and About sheet with theme presets and manual color studio"> |
 
-## 已实现
+## What Is Included in Version 1.1
 
-| 模块 | 功能 |
+| Workspace / Area | Capabilities |
 | --- | --- |
-| 概览 | 动态信号、运营商、蜂窝参数、实时上下行速率、今日与本月流量 |
-| 基站与小区 | 服务小区、邻区、载波信息，小区锁定与频段锁定互斥操作 |
-| 设备 | 搜索、接入类型筛选、通用设备图标与手动指定、静态 IP 绑定 / 解绑、复制 IP / MAC |
-| 移动网络 | 飞行模式、蜂窝数据、外置天线，以及已适配的上网模式 |
-| 网络服务 | DDNS、端口映射新增与编辑、Wi-Fi 广播与名称管理 |
-| 硬件 | 定时 / 立即重启与自动重连、指示灯、风扇模式 |
-| 短信 | 会话、发送、自动同步、可见会话自动已读 |
-| 菜单栏与桌面 | 信号与网速显示、重新登录、桌面磁贴 |
+| Home | Carrier & dual-WAN ribbon, live download/upload rate waveforms, daily & monthly traffic budget, system vitals, full RF telemetry matrix (RSRP, RSRQ, SINR, RSSI, TAC, NCI, PCI, NR-ARFCN, TX Power, CQI, QCI, AMBR, carrier aggregation), and live serving/neighbor cell & LAN client tables |
+| Messages | Two-pane split SMS inbox, conversation search, compose & inline reply, automatic background sync, and mark-as-read on visible threads |
+| Cellular | Serving & neighbor cell scanner, mutually exclusive cell lock (up to 20 candidates) and 4G LTE / 5G NR band lock matrix, airplane mode, cellular data toggle, and external 5G NR antenna selector |
+| Devices | Live LAN client inventory, search and access-type filters (All / 2.4 GHz / 5 GHz / Ethernet), device inspector, custom device icons, inline static DHCP IP assignment/removal, and one-click IP/MAC copy |
+| Device Management | Uplink mode switching (Cellular / Ethernet / Dual-WAN Aggregation), Wi-Fi SSID toggle & inline rename, hardware LED toggle, active cooling fan mode, scheduled & immediate reboot with automatic reconnect, DDNS rules, and port forwarding rules |
+| Appearance & Themes | Dedicated three-level Settings & About sheet with 4 built-in theme presets (Sky Glass, Mist Blue, Warm Oat, Quiet Quartz) plus a Manual Color Studio exposing all 14 Light and 14 Dark UI color tokens, and instant Chinese / English language switching |
+| Desktop Architecture | Pure macOS desktop application with a flat full-height split sidebar, keyboard shortcuts (`⌘1`–`⌘5`, `⌘,`, `⌘R`, `⌘⌃S`), native Roman/Western-only password entry, and a companion macOS WidgetKit extension |
 
-数据每 3 秒刷新。关闭面板后仍继续刷新并续期当前会话；断线时清空设备和短信，未知指标显示为 `—`，正常读取的零速率显示为 `0`。
+Telemetry refreshes every 3 seconds and automatically renews router sessions in the background. When the router goes offline or reboots, volatile data is cleared safely; unknown metrics render as `—` while confirmed zero throughput renders as `0`.
 
-流量与原厂 WebUI 使用相同口径：按 1024 进制换算并保留 KB、MB、GB 标记。网速使用十进制 Kbps、Mbps、Gbps。
+Traffic volumes follow the router WebUI convention (base-1024 with KB / MB / GB labels); throughput rates use decimal Kbps / Mbps / Gbps.
 
-## 未完成功能
+## Unimplemented Firmware Placeholders
 
-| 功能 | 当前状态 | 说明 |
+| Feature | Status | Notes |
 | --- | --- | --- |
-| MLO 多链路聚合 | 占位展示 | 我没有 Wi-Fi7 设备，用不上懒得做 |
-| 蜂窝优先 | 占位展示 | 难道你是富哥同时续费流量卡再插着宽带？ |
-| 以太网优先 | 占位展示 | 难道你是富哥同时续费流量卡再插着宽带？ |
+| Wi-Fi 7 MLO Aggregation | Placeholder | Not implemented due to lack of Wi-Fi 7 test hardware |
+| Cellular Priority Mode | Placeholder | Not implemented in current hardware test setup |
+| Ethernet Priority Mode | Placeholder | Not implemented in current hardware test setup |
 
-## 使用
+## Getting Started
 
-1. 打开 DMG，将应用拖入 Applications 后启动。应用入口位于 macOS 菜单栏。
-2. 点击信号图标，输入设备管理地址、账号和密码；首次启动自动预填默认网关，也可手动探测。
-3. 按需启用保存密码。密码保存在系统钥匙串，短信与会话令牌只保留在内存中。
+1. Open the release DMG, drag **FiberHome CPE Manager** into `/Applications`, and launch it from Applications or Spotlight.
+2. Enter your router gateway IP (auto-detected on first launch, or click **Detect Gateway**), admin username, and password. Password input automatically switches macOS to a Roman/Western keyboard layout.
+3. Optionally enable **Save to Keychain**. Saved passwords are stored exclusively in the local macOS Keychain; SMS threads and session tokens remain in memory only, with zero cloud telemetry.
 
-其他入口重新登录可能使当前会话失效。此时应用会清空数据并返回登录页，也可以从菜单栏右键菜单主动重新登录。
+Signing into the router from another browser or client may invalidate the active session. When that happens, the app clears volatile data and returns to the sign-in view; you can also switch routers or sign in again from the top-right toolbar button or Settings.
 
-目前已适配 LG6851F / RP0112。其他型号与固件的验证范围见 [兼容性](docs/COMPATIBILITY.md)。
+Verified against **LG6851F / RP0112**. See [Compatibility](docs/COMPATIBILITY.md) for firmware and model coverage.
 
-## 构建与打包
+## Building and Packaging
 
-需要 Swift 6 和匹配的 macOS SDK。当前验证环境为 Swift 6.4 / MacOSX26.5.sdk；脚本在该 SDK 可用时优先使用。
+Requires Swift 6 and a matching macOS SDK (currently verified with Swift 6.4 and `MacOSX26.5.sdk`; build scripts automatically prefer that SDK when present).
 
 ```sh
-./script/build_and_run.sh       # 构建并运行
-./script/build_dmg.sh           # 构建 Apple Silicon Release DMG
+./script/build_and_run.sh              # Build, ad-hoc sign, and launch
+./script/build_and_run.sh --build-only # Build and verify signature without launching
+./script/build_dmg.sh                  # Build Apple Silicon Release DMG
 ```
 
-应用输出到 `build/FiberHomeCPEManager.app`；Release 安装包与 `SHA256SUMS` 输出到 `build/release/`。构建产物不进入 Git。
+App bundles are written to `build/FiberHomeCPEManager.app`; Release DMGs and `SHA256SUMS` are written to `build/release/`. Build artifacts are excluded from Git.
+
+## Testing
+
+Always run the project test wrapper rather than bare `swift test` so the macOS SDK and Swift Testing macro plugin paths are configured properly:
 
 ```sh
 ./script/test.sh
 python3 -m unittest discover -s script -p 'test_*.py'
 ```
 
-- [开发与打包说明](docs/DEVELOPMENT.md)
-- [测试流程](docs/TESTING.md)
-- [界面与交互](docs/UI-SPEC.md)
-- [隐私与本地数据](docs/PRIVACY.md)
+## Documentation
 
-## 适配其他设备
+- [Development and Packaging](docs/DEVELOPMENT.md)
+- [Testing Workflow](docs/TESTING.md)
+- [UI Specification](docs/UI-SPEC.md)
+- [Privacy and Local Data](docs/PRIVACY.md)
+- [Compatibility](docs/COMPATIBILITY.md)
 
-买不起，不做
+## License
 
-## 许可证
-
-项目采用 [Apache License 2.0](LICENSE)，版权说明见 [NOTICE](NOTICE)。
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for copyright and attribution details.

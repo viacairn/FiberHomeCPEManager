@@ -16,7 +16,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "FHCPECore", resources: [.process("Resources")]),
-        .target(name: "FHCPEMUI", dependencies: ["FHCPECore"]),
+        .target(name: "FHCPEMUI", dependencies: ["FHCPECore"], resources: [.process("Resources")]),
         .executableTarget(name: "FHCPEM", dependencies: ["FHCPECore", "FHCPEMUI"]),
         .executableTarget(name: "FHCPEMWidget", dependencies: ["FHCPECore"]),
         .executableTarget(name: "UIRender", dependencies: ["FHCPECore", "FHCPEMUI"]),

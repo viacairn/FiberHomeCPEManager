@@ -7,15 +7,18 @@ import SwiftUI
 @testable import FHCPEM
 
 @MainActor @Suite(.serialized) struct ShellSessionTests {
-    @Test(arguments: [ShellView.Route.ddns, .portMapping])
-    func staleTransitionKeepsPresentedEditor(_ route: ShellView.Route) throws {
+    @Test(arguments: [ShellRoute.ddns, .portMapping])
+    func staleTransitionKeepsPresentedEditor(_ route: ShellRoute) throws {
         _ = NSApplication.shared
         let model = populatedModel()
-        model.route = route
+        model.route = .main
+        model.desktopSection = .router
         model.wanConnections = [WANConnectionRef(device: 1, link: .ipoe, name: "INTERNET_R", enabled: true)]
-        let controller = PopoverHostingController(rootView: ShellView(model: model),
-                                                  designSize: NSSize(width: 350, height: Theme.compactHeight))
-        let window = NSWindow(contentRect: controller.view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        let controller = NSHostingController(rootView: DesktopShellView(model: model))
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
         window.isReleasedWhenClosed = false
         window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
         window.contentViewController = controller

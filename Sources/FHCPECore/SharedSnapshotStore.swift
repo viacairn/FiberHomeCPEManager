@@ -131,13 +131,124 @@ public struct SharedSnapshotStore: Sendable {
     }
 }
 
+/// All user-editable color channels for one appearance (Light or Dark) in Manual Theme mode.
+public struct CustomThemeModeColors: Codable, Equatable, Sendable {
+    public var canvas: UInt32
+    public var card: UInt32
+    public var glassChrome: UInt32
+    public var well: UInt32
+    public var border: UInt32
+    public var borderStrong: UInt32
+    public var ink: UInt32
+    public var inkSecondary: UInt32
+    public var signal: UInt32
+    public var signalForeground: UInt32
+    public var signalFill: UInt32
+    public var wavelength: UInt32
+    public var warning: UInt32
+    public var danger: UInt32
+
+    public init(
+        canvas: UInt32, card: UInt32, glassChrome: UInt32, well: UInt32,
+        border: UInt32, borderStrong: UInt32,
+        ink: UInt32, inkSecondary: UInt32,
+        signal: UInt32, signalForeground: UInt32, signalFill: UInt32,
+        wavelength: UInt32, warning: UInt32, danger: UInt32
+    ) {
+        self.canvas = canvas
+        self.card = card
+        self.glassChrome = glassChrome
+        self.well = well
+        self.border = border
+        self.borderStrong = borderStrong
+        self.ink = ink
+        self.inkSecondary = inkSecondary
+        self.signal = signal
+        self.signalForeground = signalForeground
+        self.signalFill = signalFill
+        self.wavelength = wavelength
+        self.warning = warning
+        self.danger = danger
+    }
+
+    public static let defaultLight = CustomThemeModeColors(
+        canvas: 0xF5F6F8, card: 0xECEEF2, glassChrome: 0xF8F9FB, well: 0xE5E7EC,
+        border: 0xD5D9E0, borderStrong: 0xB8BFC9,
+        ink: 0x111317, inkSecondary: 0x5B616C,
+        signal: 0x0A96F5, signalForeground: 0xF8FBFE, signalFill: 0xD2ECFF,
+        wavelength: 0x557CF2, warning: 0x9E6B24, danger: 0xB8464B
+    )
+
+    public static let defaultDark = CustomThemeModeColors(
+        canvas: 0x07080A, card: 0x16181C, glassChrome: 0x121418, well: 0x1E2127,
+        border: 0x2B2E36, borderStrong: 0x414652,
+        ink: 0xF2F3F6, inkSecondary: 0x9CA2AE,
+        signal: 0x18A4FF, signalForeground: 0x061018, signalFill: 0x112B3F,
+        wavelength: 0x6F93FF, warning: 0xE0B46C, danger: 0xE07A7E
+    )
+}
+
+/// Persisted Light + Dark custom theme overrides for Manual Theme mode.
+public struct CustomThemeColors: Codable, Equatable, Sendable {
+    public var light: CustomThemeModeColors
+    public var dark: CustomThemeModeColors
+
+    public init(light: CustomThemeModeColors = .defaultLight, dark: CustomThemeModeColors = .defaultDark) {
+        self.light = light
+        self.dark = dark
+    }
+}
+
+/// Built-in theme presets plus a Manual Custom mode.
+public enum AppThemePreset: String, CaseIterable, Identifiable, Codable, Sendable {
+    case chatGPTGlass
+    case mistBlue
+    case warmOat
+    case quietQuartz
+    case custom
+
+    public var id: String { rawValue }
+
+    /// Built-in presets displayed as quick-select cards (excluding `.custom`).
+    public static var builtInCases: [AppThemePreset] {
+        [.chatGPTGlass, .mistBlue, .warmOat, .quietQuartz]
+    }
+
+    public var title: String {
+        switch self {
+        case .chatGPTGlass: L10n.t("晴空液态玻璃", "Sky Glass")
+        case .mistBlue: L10n.t("雾霭青蓝", "Misty Blue")
+        case .warmOat: L10n.t("暖燕麦亚麻", "Warm Oat")
+        case .quietQuartz: L10n.t("素雅石英", "Quiet Quartz")
+        case .custom: L10n.t("手动自定义", "Manual Custom")
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .chatGPTGlass: L10n.t("iOS 晴空蓝 · 通透液态玻璃", "iOS Sky Azure · Liquid Glass")
+        case .mistBlue: L10n.t("冷调工程 · 柔和青蓝", "Cool structure · misty blue")
+        case .warmOat: L10n.t("温润纸感 · 柔和护眼", "Warm linen · gentle paper")
+        case .quietQuartz: L10n.t("极简素色 · 建筑灰石", "Minimal monochrome · stone")
+        case .custom: L10n.t("按需微调每一项界面色彩", "Tune every UI color token")
+        }
+    }
+}
+
+public extension Notification.Name {
+    static let appThemePresetDidChange = Notification.Name("fhcpem.appThemePresetDidChange")
+}
+
 /// Display preferences live in the app's own defaults. They are non-secret: menu-bar
-/// content choice, display language, and whether the user opted into remembering the connection.
+/// content choice, display language, theme preset, custom colors, and whether the user opted into remembering the connection.
 public struct Preferences: Sendable {
     public enum Key {
         public static let menuBarStyle = "menuBarStyle"
         public static let rememberConnection = "rememberConnection"
         public static let language = "appLanguage"
+        public static let showInDock = "showInDock"
+        public static let themePreset = "appThemePreset"
+        public static let customThemeColors = "appCustomThemeColors"
     }
     /// `UserDefaults` is not `Sendable`, so the reference is wrapped rather than stored.
     private final class Box: @unchecked Sendable {
@@ -164,6 +275,53 @@ public struct Preferences: Sendable {
     public var rememberConnection: Bool {
         get { box.defaults.bool(forKey: Key.rememberConnection) }
         nonmutating set { box.defaults.set(newValue, forKey: Key.rememberConnection) }
+    }
+
+    /// Whether the app appears in the macOS Dock (`.regular` activation policy) or runs
+    /// detached from the Dock as a menu-bar utility (`.accessory`). Defaults to `true`
+    /// for the desktop macOS experience and can be toggled live without restarting.
+    public var showInDock: Bool {
+        get {
+            guard box.defaults.object(forKey: Key.showInDock) != nil else { return true }
+            return box.defaults.bool(forKey: Key.showInDock)
+        }
+        nonmutating set { box.defaults.set(newValue, forKey: Key.showInDock) }
+    }
+
+    /// Selected color theme preset (`chatGPTGlass`, `mistBlue`, `warmOat`, `quietQuartz`, or `custom`).
+    public var themePreset: AppThemePreset {
+        get {
+            guard let raw = box.defaults.string(forKey: Key.themePreset),
+                  let parsed = AppThemePreset(rawValue: raw) else {
+                return .chatGPTGlass
+            }
+            return parsed
+        }
+        nonmutating set {
+            box.defaults.set(newValue.rawValue, forKey: Key.themePreset)
+            if box.defaults === UserDefaults.standard {
+                NotificationCenter.default.post(name: .appThemePresetDidChange, object: newValue)
+            }
+        }
+    }
+
+    /// Persisted Light & Dark manual color overrides used when `themePreset == .custom`.
+    public var customThemeColors: CustomThemeColors {
+        get {
+            guard let data = box.defaults.data(forKey: Key.customThemeColors),
+                  let parsed = try? JSONDecoder().decode(CustomThemeColors.self, from: data) else {
+                return CustomThemeColors()
+            }
+            return parsed
+        }
+        nonmutating set {
+            if let data = try? JSONEncoder().encode(newValue) {
+                box.defaults.set(data, forKey: Key.customThemeColors)
+                if box.defaults === UserDefaults.standard {
+                    NotificationCenter.default.post(name: .appThemePresetDidChange, object: themePreset)
+                }
+            }
+        }
     }
 
     /// Preferred display language (`system`, `zh-Hans`, or `en`).
