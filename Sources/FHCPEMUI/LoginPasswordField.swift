@@ -1,32 +1,182 @@
 import SwiftUI
+import AppKit
 import FHCPECore
 
-/// Native password entry shares one normalized binding in secure and revealed modes.
+/// Native AppKit password entry that signals macOS's Text Input System to restrict
+/// input sources to Roman/Western layouts (`NSAllRomanInputSourcesLocaleIdentifier`)
+/// in both masked (`NSSecureTextField`) and revealed (`NSTextField`) modes, while
+/// enforcing ASCII/Western-only characters on edit and paste.
 struct LoginPasswordField: View {
     @Binding var text: String
     let secure: Bool
     @FocusState.Binding var focus: ConnectionField?
     let onSubmit: () -> Void
 
-    private var normalizedText: Binding<String> {
-        Binding(get: { text }, set: { text = PasswordInput.halfWidth($0) })
-    }
-
     var body: some View {
         let placeholder = L10n.t("请输入管理员密码", "Enter admin password")
-        Group {
-            if secure {
-                SecureField(placeholder, text: normalizedText)
-            } else {
-                TextField(placeholder, text: normalizedText)
+        RomanPasswordRepresentable(
+            text: $text,
+            secure: secure,
+            placeholder: placeholder,
+            isFocused: focus == .password,
+            onFocusChange: { active in
+                if active {
+                    if focus != .password { focus = .password }
+                } else if focus == .password {
+                    focus = nil
+                }
+            },
+            onSubmit: onSubmit
+        )
+        .id(secure)
+        .accessibilityLabel(L10n.t("密码", "Password"))
+    }
+}
+
+private final class RomanSecureTextField: NSSecureTextField {
+    override func becomeFirstResponder() -> Bool {
+        (cell as? NSTextFieldCell)?.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
+        let ok = super.becomeFirstResponder()
+        if ok, let editor = currentEditor() as? NSTextView {
+            RomanPasswordRepresentable.configureFieldEditor(editor)
+        }
+        return ok
+    }
+}
+
+private final class RomanPlainTextField: NSTextField {
+    override func becomeFirstResponder() -> Bool {
+        (cell as? NSTextFieldCell)?.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
+        let ok = super.becomeFirstResponder()
+        if ok, let editor = currentEditor() as? NSTextView {
+            RomanPasswordRepresentable.configureFieldEditor(editor)
+        }
+        return ok
+    }
+}
+
+private struct RomanPasswordRepresentable: NSViewRepresentable {
+    @Binding var text: String
+    let secure: Bool
+    let placeholder: String
+    let isFocused: Bool
+    let onFocusChange: (Bool) -> Void
+    let onSubmit: () -> Void
+
+    static func configureFieldEditor(_ editor: NSTextView) {
+        editor.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isContinuousSpellCheckingEnabled = false
+        editor.isGrammarCheckingEnabled = false
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field: NSTextField = secure ? RomanSecureTextField(frame: .zero) : RomanPlainTextField(frame: .zero)
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.isEditable = true
+        field.isSelectable = true
+        field.usesSingleLineMode = true
+        field.lineBreakMode = .byTruncatingHead
+        field.font = NSFont.systemFont(ofSize: 12)
+        field.textColor = NSColor.labelColor
+        field.placeholderString = placeholder
+        field.contentType = .password
+        (field.cell as? NSTextFieldCell)?.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
+        field.stringValue = PasswordInput.westernOnly(text)
+        field.delegate = context.coordinator
+        field.target = context.coordinator
+        field.action = #selector(Coordinator.didSubmit(_:))
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.parent = self
+        if field.placeholderString != placeholder {
+            field.placeholderString = placeholder
+        }
+        (field.cell as? NSTextFieldCell)?.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
+        if let editor = field.currentEditor() as? NSTextView {
+            Self.configureFieldEditor(editor)
+        }
+        let sanitized = PasswordInput.westernOnly(text)
+        if field.stringValue != sanitized {
+            let selection = (field.currentEditor() as? NSTextView)?.selectedRange()
+            field.stringValue = sanitized
+            if let selection, let editor = field.currentEditor() as? NSTextView {
+                let len = (sanitized as NSString).length
+                let clampedLoc = min(selection.location, len)
+                editor.setSelectedRange(NSRange(location: clampedLoc, length: 0))
             }
         }
-        .textFieldStyle(.plain)
-        .textContentType(.password)
-        .font(.system(size: 11.5))
-        .foregroundStyle(ShadcnTokens.foreground)
-        .focused($focus, equals: .password)
-        .accessibilityLabel(L10n.t("密码", "Password"))
-        .onSubmit(onSubmit)
+        if isFocused, let window = field.window {
+            let isEditingThisField = window.firstResponder === field || window.firstResponder === field.currentEditor()
+            if !isEditingThisField {
+                DispatchQueue.main.async {
+                    if field.window?.firstResponder !== field && field.window?.firstResponder !== field.currentEditor() {
+                        field.window?.makeFirstResponder(field)
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: RomanPasswordRepresentable
+
+        init(parent: RomanPasswordRepresentable) {
+            self.parent = parent
+        }
+
+        func controlTextDidBeginEditing(_ obj: Notification) {
+            if let field = obj.object as? NSTextField,
+               let editor = field.currentEditor() as? NSTextView {
+                RomanPasswordRepresentable.configureFieldEditor(editor)
+            }
+            parent.onFocusChange(true)
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            parent.onFocusChange(false)
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            let raw = field.stringValue
+            let sanitized = PasswordInput.westernOnly(raw)
+            if sanitized != raw {
+                let editor = field.currentEditor() as? NSTextView
+                let oldLoc = editor?.selectedRange().location ?? (sanitized as NSString).length
+                let delta = (raw as NSString).length - (sanitized as NSString).length
+                field.stringValue = sanitized
+                if let editor {
+                    let nextLoc = max(0, min((sanitized as NSString).length, oldLoc - max(0, delta)))
+                    editor.setSelectedRange(NSRange(location: nextLoc, length: 0))
+                }
+            }
+            if parent.text != sanitized {
+                parent.text = sanitized
+            }
+        }
+
+        @objc func didSubmit(_ sender: Any?) {
+            if let field = sender as? NSTextField {
+                let sanitized = PasswordInput.westernOnly(field.stringValue)
+                if field.stringValue != sanitized { field.stringValue = sanitized }
+                if parent.text != sanitized { parent.text = sanitized }
+            }
+            parent.onSubmit()
+        }
     }
 }

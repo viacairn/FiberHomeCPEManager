@@ -19,35 +19,20 @@ struct MenuBarTests {
         return s
     }
 
-    /// Every reading the device can produce must yield the same rendered segment width.
-    @MainActor @Test func segmentWidthIsIndependentOfReading() throws {
-        _ = NSApplication.shared
-        let widths: [(MenuBarStyle, CGFloat)] = [
-            (.signalAndRate, MenuBarGeometry.width(for: .signalAndRate)),
-            (.signalOnly, MenuBarGeometry.width(for: .signalOnly))
-        ]
-        for (style, expected) in widths {
+    /// Every reading the device can produce must fit inside the reserved text budget.
+    @Test func formattedTextFitsReservedBudget() {
+        let styles: [MenuBarStyle] = [.signalAndRate, .signalOnly]
+        for style in styles {
             for connected in [true, false] {
                 for bps in [nil, 0.0, 400.0, 999_000.0, 5_760_000.0, 102_400_000.0, 1_280_000_000.0] as [Double?] {
                     for bars in [nil, 0, 1, 2, 3, 4] as [Int?] {
                         let text = MenuBarText.label(for: connected ? snapshot(bps: bps, bars: bars) : nil,
                                                      style: style, stale: false)
-                        let image = MenuBarGlyph.image(style: style, level: bars, text: text, connected: connected)
-                        #expect(image.size.width == expected)
-                        #expect(image.size.height == MenuBarGeometry.height)
-                        // And the text must fit the reserved cell.
                         #expect(text.count <= Self.maxCharacters(for: style),
                                 "text \(text) too long for \(style)")
                     }
                 }
             }
-            let sampleText = MenuBarText.label(for: snapshot(bps: 1_280_000_000, bars: 4), style: style, stale: false)
-            let sampleImage = MenuBarGlyph.image(style: style, level: 4, text: sampleText, connected: true)
-            let tiff = try #require(sampleImage.tiffRepresentation)
-            let rep = try #require(NSBitmapImageRep(data: tiff))
-            #expect(abs(rep.size.width - expected) < 0.01)
-            #expect(abs(rep.size.height - MenuBarGeometry.height) < 0.01)
-            #expect(rep.pixelsWide > 0)
         }
     }
 

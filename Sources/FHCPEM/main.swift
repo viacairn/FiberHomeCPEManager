@@ -23,82 +23,140 @@ struct FiberHomeCPEManagerApp {
     @MainActor static func main() {
         let app = NSApplication.shared
         app.delegate = delegate
-        app.setActivationPolicy(.accessory)
+        app.setActivationPolicy(.regular)
         app.run()
     }
 }
 
 
-/// LSUIElement app: no Dock icon, and the popover must be able to become key for text
-/// fields in the connection/settings pages.
-/// Owns the single menu-bar status item, its popover, and the right-click menu.
-///
-/// Why AppKit rather than `MenuBarExtra`:
-/// - `MenuBarExtra` toggles the popover on *any* click, so a right-click menu is
-///   impossible; quitting the app was unreachable without opening the panel.
-/// - It derives the popover's size from its content and refused to shrink, so the panel
-///   could not be pinned to one size.
-/// One `NSStatusItem` plus one `NSPopover` solves both and is the documented pattern for
-/// menu-bar utilities.
+/// Owns the formal Desktop macOS window (`DesktopShellView`), native macOS menu bar,
+/// keyboard shortcuts, and lifecycle for FiberHome CPE Manager.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
-    private struct StatusImageKey: Equatable {
-        let style: MenuBarStyle
-        let level: Int?
-        let text: String
-        let connected: Bool
-    }
-    private var lastStatusImageKey: StatusImageKey?
-    private var statusItem: NSStatusItem?
-    private var popover: NSPopover?
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private var desktopWindow: NSWindow?
     private var store: AppStore?
-    private var eventMonitor: Any?
-    private var localEventMonitor: Any?
     private var keyMonitor: Any?
     private var trackingMenus = Set<ObjectIdentifier>()
     private var menuObservers: [NSObjectProtocol] = []
     private var languageObserver: NSObjectProtocol?
-    /// When the popover was last shown, used to ignore the click that opened it.
-    private var popoverOpenedAt = Date.distantPast
-
-    private static var statusItemTooltip: String {
-        L10n.t("FiberHomeCPEManager · 点击打开面板，右键显示菜单",
-               "FiberHomeCPEManager · Click to open panel, right-click for menu")
-    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        NSApp.setActivationPolicy(.regular)
         let store = AppStore()
         self.store = store
-        installPopover(store: store)
-        // Create the status item immediately: `NSStatusBar.system` is ready here (verified)
-        // and deferring it to a later run-loop turn proved unreliable when the launch Apple
-        // Event was still being processed, which left the app running with no menu-bar item.
+        wireWindowCallbacks(store: store)
+        installMainMenu()
+        installKeyboardShortcuts()
         store.startMenuBarRefresh()
-        installStatusItem()
-        scheduleStatusItemRetries()
-        // Silent sign-in for users who opted into the Keychain: the panel then opens on
-        // 概览 instead of the login form.
         store.restoreSavedSessionIfRequested()
         observeMenuTracking()
         observeLanguageChanges()
-        // A left-click elsewhere dismisses the popover, like a native menu extra.
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.closePopoverIfNeeded(at: NSEvent.mouseLocation) }
-        }
-        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.closePopoverIfNeeded(at: NSEvent.mouseLocation, eventWindow: event.window)
-            }
-            return event
-        }
+        openDesktopWindow()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openDesktopWindow()
+        return true
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard let store else { return nil }
+        let menu = NSMenu()
+        let data = store.model.data
+        let header = NSMenuItem(
+            title: data.connected ? "\(data.network) · \(data.statusText)" : L10n.t("未连接", "Disconnected"),
+            action: nil, keyEquivalent: ""
+        )
+        header.isEnabled = false
+        menu.addItem(header)
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(title: L10n.t("打开桌面主窗口", "Open Desktop Window"),
+                                  action: #selector(openDesktopWindowFromMenu), keyEquivalent: "")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let refreshItem = NSMenuItem(title: L10n.t("刷新遥测数据", "Refresh Telemetry"),
+                                     action: #selector(refreshFromMenu), keyEquivalent: "")
+        refreshItem.target = self
+        menu.addItem(refreshItem)
+        return menu
+    }
+
+    private func wireWindowCallbacks(store: AppStore) {
+        store.model.openDesktopWindow = { [weak self] in
+            self?.openDesktopWindow()
+        }
+        store.model.setThemePreset = { [weak self] preset in
+            self?.store?.setThemePreset(preset)
+        }
+        store.model.setCustomThemeColors = { [weak self] colors in
+            self?.store?.setCustomThemeColors(colors)
+        }
+        store.model.reloginAction = { [weak self] in
+            self?.store?.relogin()
+        }
+        store.model.forgetCredentialAction = { [weak self] in
+            self?.store?.forgetCredential()
+        }
+    }
+
+    // MARK: Desktop Window
+
+    func openDesktopWindow() {
+        guard let store else { return }
+
+        if let existing = desktopWindow {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            store.setDesktopWindowVisible(true)
+            return
+        }
+
+        let controller = NSHostingController(rootView: DesktopShellView(model: store.model))
+        controller.sizingOptions = []
+        let defaultSize = NSSize(width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight)
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: defaultSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "FiberHome CPE Manager"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.minSize = NSSize(width: Theme.desktopMinWidth, height: Theme.desktopMinHeight)
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        window.setContentSize(defaultSize)
+        window.delegate = self
+        if !window.setFrameUsingName("FiberHomeCPEManagerDesktopWindowV5") {
+            window.center()
+        }
+        window.setFrameAutosaveName("FiberHomeCPEManagerDesktopWindowV5")
+        self.desktopWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        store.setDesktopWindowVisible(true)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        if (notification.object as? NSWindow) === desktopWindow {
+            store?.setDesktopWindowVisible(true)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === desktopWindow {
+            store?.setDesktopWindowVisible(false)
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        if let eventMonitor { NSEvent.removeMonitor(eventMonitor); self.eventMonitor = nil }
-        if let localEventMonitor { NSEvent.removeMonitor(localEventMonitor); self.localEventMonitor = nil }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor); self.keyMonitor = nil }
         menuObservers.forEach(NotificationCenter.default.removeObserver)
         menuObservers.removeAll()
@@ -116,16 +174,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.handleLanguageDidChange()
+                self?.installMainMenu()
             }
         }
-    }
-
-    private func handleLanguageDidChange() {
-        installMainMenu()
-        lastStatusImageKey = nil
-        statusItem?.button?.toolTip = Self.statusItemTooltip
-        refreshStatusItem()
     }
 
     private func observeMenuTracking() {
@@ -145,135 +196,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    // MARK: Status item
-
-    private func installStatusItem() {
-        if let existing = statusItem, existing.button != nil { return }
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        guard let button = item.button else { return }
-        button.target = self
-        button.action = #selector(statusItemClicked(_:))
-        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        button.imagePosition = .imageOnly
-        button.toolTip = Self.statusItemTooltip
-        statusItem = item
-        refreshStatusItem()
-    }
-
-    /// Re-creates the status item if it is missing.
-    ///
-    /// `NSStatusBar.system.statusItem(withLength:)` can hand back an item whose `button` is
-    /// nil when called too early. That failure is silent, so the app would run with no
-    /// menu-bar entry at all (observed intermittently). Retrying a few times on a timer
-    /// makes startup deterministic.
-    private func ensureStatusItem() {
-        guard statusItem?.button == nil else { return }
-        installStatusItem()
-    }
-
-    private func scheduleStatusItemRetries() {
-        for delay in [0.05, 0.2, 0.5, 1.0, 2.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.ensureStatusItem()
-            }
-        }
-    }
-
-    func applicationDidBecomeActive(_ notification: Notification) {
-        ensureStatusItem()
-    }
-
-    /// Dismiss the panel when the app stops being active — that is what a click outside it
-    /// (another app, the desktop, the system menu bar) actually does.
-    func applicationDidResignActive(_ notification: Notification) {
-        if popover?.isShown == true { popover?.performClose(nil) }
-    }
-
-    func applicationDidChangeScreenParameters(_ notification: Notification) {
-        ensureStatusItem()
-    }
-
-    /// Redraws the menu-bar bitmap. Called on every sample and on style changes.
-    func refreshStatusItem() {
-        guard let button = statusItem?.button, let store else { return }
-        let key = StatusImageKey(style: store.menuBarStyle, level: store.menuSignalLevel,
-                                 text: store.menuLabelText, connected: store.model.data.connected)
-        if key != lastStatusImageKey || button.image == nil {
-            button.image = MenuBarGlyph.image(style: key.style, level: key.level,
-                                              text: key.text, connected: key.connected)
-            lastStatusImageKey = key
-        }
-        button.toolTip = Self.statusItemTooltip
-        button.setAccessibilityLabel(store.menuAccessibilityLabel)
-        statusItem?.length = MenuBarGeometry.statusItemWidth(for: store.menuBarStyle)
-    }
-
-    // MARK: Popover
-
-    private func installPopover(store: AppStore) {
-        let popover = NSPopover()
-        // `.applicationDefined` plus an explicit resign-active close, rather than
-        // `.transient`:
-        // - `.transient` dismissed the panel *while typing* because synthesized/menu key
-        //   events briefly moved key focus (measured: the window vanished mid-input).
-        // - `.applicationDefined` alone never closed on outside clicks, because a global
-        //   event monitor does not fire for a sandboxed app without accessibility trust.
-        // Closing on resignation covers every "clicked somewhere else" case, including
-        // another app, the desktop and the system menu bar.
-        popover.behavior = .applicationDefined
-        popover.animates = true
-        // Keep the native background extension around the fixed page canvas.
-        // ShellView handles the arrow safe area separately from its scroll content.
-        let hosting = PopoverHostingController(
-            rootView: ShellView(model: store.model),
-            designSize: NSSize(width: Theme.compactWidth, height: Theme.compactHeight)
-        )
-        hosting.sizingOptions = []
-        hosting.view.frame = NSRect(x: 0, y: 0, width: Theme.compactWidth, height: Theme.compactHeight)
-        popover.contentSize = NSSize(width: Theme.compactWidth, height: Theme.compactHeight)
-        popover.contentViewController = hosting
-        popover.hasFullSizeContent = true
-        popover.delegate = self
-        self.popover = popover
-        store.onStatusItemNeedsUpdate = { [weak self] in self?.refreshStatusItem() }
-        installMainMenu()
-        installKeyboardShortcuts()
-    }
-
-    func popoverDidShow(_ notification: Notification) { store?.setPopoverVisible(true) }
-
-    func popoverWillClose(_ notification: Notification) { store?.setPopoverVisible(false) }
-
-    /// Installs an application menu that is never displayed.
-    ///
-    /// This is an `accessory` app, so it has no menu bar; without a `mainMenu`, `⌘Q` does
-    /// nothing at all (verified: there was no quit path except the right-click menu).
-    /// Assigning a menu gives AppKit the standard key-equivalent chain while remaining
-    /// invisible, which is exactly what a menu-bar-only app needs.
+    /// Installs the full native macOS menu bar (App, Router, Edit, View, Window).
     private func installMainMenu() {
         let mainMenu = NSMenu()
 
+        // MARK: App Menu
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
-        let appMenu = NSMenu(title: "FiberHomeCPEManager")
+        let appMenu = NSMenu(title: "FiberHome CPE Manager")
         appMenuItem.submenu = appMenu
 
-        let quit = NSMenuItem(title: L10n.t("退出应用", "Quit"),
+        let aboutItem = NSMenuItem(title: L10n.t("关于 FiberHome CPE Manager", "About FiberHome CPE Manager"),
+                                   action: #selector(openSettingsFromMenu), keyEquivalent: "")
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
+
+        let settingsItem = NSMenuItem(title: L10n.t("设置…", "Settings…"),
+                                      action: #selector(openSettingsFromMenu), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: L10n.t("隐藏 FiberHome CPE Manager", "Hide FiberHome CPE Manager"),
+                                   action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        let hideOthers = NSMenuItem(title: L10n.t("隐藏其他", "Hide Others"),
+                                    action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthers)
+        appMenu.addItem(NSMenuItem(title: L10n.t("全部显示", "Show All"),
+                                   action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: ""))
+        appMenu.addItem(.separator())
+
+        let quit = NSMenuItem(title: L10n.t("退出 FiberHome CPE Manager", "Quit FiberHome CPE Manager"),
                               action: #selector(NSApplication.terminate(_:)),
                               keyEquivalent: "q")
         quit.target = NSApp
         appMenu.addItem(quit)
 
-        let close = NSMenuItem(title: L10n.t("关闭面板", "Close Panel"),
-                               action: #selector(closePanelFromMenu),
+        // MARK: File / Router Menu
+        let fileMenuItem = NSMenuItem()
+        mainMenu.addItem(fileMenuItem)
+        let fileMenu = NSMenu(title: L10n.t("路由器", "Router"))
+        fileMenuItem.submenu = fileMenu
+
+        let openWindow = NSMenuItem(title: L10n.t("打开桌面主窗口", "Open Desktop Window"),
+                                    action: #selector(openDesktopWindowFromMenu), keyEquivalent: "o")
+        openWindow.target = self
+        fileMenu.addItem(openWindow)
+
+        let refresh = NSMenuItem(title: L10n.t("刷新遥测数据", "Refresh Telemetry"),
+                                 action: #selector(refreshFromMenu), keyEquivalent: "r")
+        refresh.target = self
+        fileMenu.addItem(refresh)
+
+        fileMenu.addItem(.separator())
+
+        let reloginItem = NSMenuItem(title: L10n.t("重新登录 / 切换路由器…", "Sign In Again…"),
+                                     action: #selector(relogin), keyEquivalent: "L")
+        reloginItem.keyEquivalentModifierMask = [.command, .shift]
+        reloginItem.target = self
+        fileMenu.addItem(reloginItem)
+
+        let forgetItem = NSMenuItem(title: L10n.t("清除已保存的密码", "Forget Saved Password"),
+                                    action: #selector(forgetCredential), keyEquivalent: "")
+        forgetItem.target = self
+        fileMenu.addItem(forgetItem)
+
+        fileMenu.addItem(.separator())
+        let close = NSMenuItem(title: L10n.t("关闭窗口", "Close Window"),
+                               action: #selector(closeActiveWindowFromMenu),
                                keyEquivalent: "w")
         close.target = self
-        appMenu.addItem(close)
+        fileMenu.addItem(close)
 
-        // Standard Edit menu. Without it, the Cmd-V/C/X/A key equivalents have no responder
-        // and SwiftUI text fields cannot paste. The login probe had to synthesize every
-        // keystroke, and a stale Command modifier turned the leading Q of a password into
-        // Cmd-Q (quit). Keeping the menu also makes paste work for addresses and SMS drafts.
+        // MARK: Edit Menu
         let editItem = NSMenuItem()
         mainMenu.addItem(editItem)
         let editMenu = NSMenu(title: L10n.t("编辑", "Edit"))
@@ -286,61 +282,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         editMenu.addItem(NSMenuItem(title: L10n.t("粘贴", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
         editMenu.addItem(NSMenuItem(title: L10n.t("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
 
+        // MARK: View Menu
+        let viewItem = NSMenuItem()
+        mainMenu.addItem(viewItem)
+        let viewMenu = NSMenu(title: L10n.t("显示", "View"))
+        viewItem.submenu = viewMenu
+
+        let sectionItems: [(DesktopSection, String)] = [
+            (.overview, "1"), (.sms, "2"), (.cellular, "3"),
+            (.devices, "4"), (.router, "5")
+        ]
+        for (section, key) in sectionItems {
+            let item = NSMenuItem(title: section.title, action: #selector(selectDesktopSectionFromMenu(_:)), keyEquivalent: key)
+            item.target = self
+            item.representedObject = section.rawValue
+            viewMenu.addItem(item)
+        }
+
+        // MARK: Window Menu
+        let windowItem = NSMenuItem()
+        mainMenu.addItem(windowItem)
+        let windowMenu = NSMenu(title: L10n.t("窗口", "Window"))
+        windowItem.submenu = windowMenu
+        windowMenu.addItem(NSMenuItem(title: L10n.t("最小化", "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowMenu.addItem(NSMenuItem(title: L10n.t("缩放", "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(NSMenuItem(title: L10n.t("前置全部窗口", "Bring All to Front"), action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""))
+        NSApp.windowsMenu = windowMenu
+
         NSApp.mainMenu = mainMenu
     }
 
-    @objc private func closePanelFromMenu() {
-        popover?.performClose(nil)
+    @objc private func closeActiveWindowFromMenu() {
+        NSApp.keyWindow?.performClose(nil)
     }
 
-    private func hasAttachedSheetOrChildWindow(for event: NSEvent) -> Bool {
-        guard let rootWindow = popover?.contentViewController?.view.window else { return false }
-        if rootWindow.attachedSheet != nil || !rootWindow.sheets.isEmpty { return true }
-        if let window = event.window, window !== rootWindow, belongsToPopover(window) {
-            return true
-        }
-        return false
+    @objc private func openDesktopWindowFromMenu() {
+        openDesktopWindow()
     }
 
-    /// Keyboard handling that must work even when no control has focus.
-    ///
-    /// `Esc` closes the panel (it should never quit the app), `⌘W` does the same, and `⌘Q`
-    /// quits. Both are also reachable from the menu; the monitor keeps them working when the
-    /// popover is key and focus sits in a text field.
+    @objc private func openSettingsFromMenu() {
+        openDesktopWindow()
+        store?.model.desktopSettingsPresented = true
+    }
+
+    @objc private func refreshFromMenu() {
+        Task { [weak self] in await self?.store?.refreshOnce(includeSettings: true) }
+    }
+
+    @objc private func selectDesktopSectionFromMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let section = DesktopSection(rawValue: raw) else { return }
+        store?.model.desktopSection = section
+        openDesktopWindow()
+    }
+
+    /// Keyboard shortcuts for the Desktop macOS window.
     private func installKeyboardShortcuts() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            // Menus and attached editors consume their own Esc before the main panel.
             guard self.trackingMenus.isEmpty else { return event }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let isEscape = event.keyCode == 53
             let isCommand = flags.contains(.command)
+            let desktopActive = self.desktopWindow?.isKeyWindow == true
 
-            // Esc walks back through the navigation stack before it dismisses the panel.
-            if isEscape {
-                if self.hasAttachedSheetOrChildWindow(for: event) { return event }
-                if self.popover?.isShown == true {
-                    if self.goBackIfPossible() { return nil }
-                    self.popover?.performClose(nil)
-                    return nil
-                }
-                return event
+            if isCommand, event.charactersIgnoringModifiers?.lowercased() == "o", !flags.contains(.shift) {
+                self.openDesktopWindow()
+                return nil
             }
-            if isCommand, event.charactersIgnoringModifiers?.lowercased() == "w" {
-                guard self.popover?.isShown == true else { return event }
-                self.popover?.performClose(nil)
+            if isCommand, event.charactersIgnoringModifiers == "," {
+                self.openDesktopWindow()
+                self.store?.model.desktopSettingsPresented = true
                 return nil
             }
             if isCommand, event.charactersIgnoringModifiers?.lowercased() == "q" {
                 NSApp.terminate(nil)
                 return nil
             }
-            if isCommand, let characters = event.charactersIgnoringModifiers {
-                guard self.popover?.isShown == true,
-                      !self.hasAttachedSheetOrChildWindow(for: event) else { return event }
-                // ⌘1…⌘4 switch the bottom tabs; ⌘R refreshes the current page.
-                if let digit = Int(characters), (1...4).contains(digit) {
-                    self.selectTab(digit - 1)
+            if isCommand, let characters = event.charactersIgnoringModifiers,
+               desktopActive, self.desktopWindow?.attachedSheet == nil {
+                let sections: [DesktopSection] = [.overview, .sms, .cellular, .devices, .router]
+                if let digit = Int(characters), (1...sections.count).contains(digit) {
+                    self.store?.model.desktopSection = sections[digit - 1]
                     return nil
                 }
                 if characters.lowercased() == "r" {
@@ -352,184 +375,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    /// Returns `true` when a drill-in page was closed, so Esc does not also hide the panel.
-    private func goBackIfPossible() -> Bool {
-        guard let model = store?.model else { return false }
-        if model.route == .about { model.closeAbout(); return true }
-        if model.route == .ddns { model.closeDDNS(); return true }
-        if model.route == .portMapping { model.closePortMapping(); return true }
-        if model.route == .cellular {
-            model.closeCellular()
-            return true
-        }
-        if model.tab == 3, model.smsRoute != .threads {
-            model.smsRoute = .threads
-            model.selectedThreadID = nil
-            model.replyBody = ""
-            return true
-        }
-        return false
-    }
-
-    private func selectTab(_ index: Int) {
-        guard let model = store?.model else { return }
-        model.tab = index
-        model.smsRoute = .threads
-        model.selectedThreadID = nil
-        if model.route == .cellular { model.closeCellular() }
-        if model.route == .ddns { model.closeDDNS() }
-        if model.route == .portMapping { model.closePortMapping() }
-        if model.route == .about {
-            model.closeAbout()
-            if model.route != .connect { model.route = .main }
-        }
-    }
-
-    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
-        let isContext = NSApp.currentEvent?.type == .rightMouseUp
-            || NSApp.currentEvent?.modifierFlags.contains(.control) == true
-        if isContext { showContextMenu(sender) } else { togglePopover(sender) }
-    }
-
-    private func togglePopover(_ sender: NSStatusBarButton) {
-        guard let popover else { return }
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            popoverOpenedAt = Date()
-            popover.contentViewController?.view.window?.makeKey()
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-
-    /// Dismisses the popover when the click landed outside it.
-    ///
-    /// The status-item button and its menu are excluded: clicking those must go through the
-    /// normal toggle/menu paths instead of being swallowed by a close.
-    private func belongsToPopover(_ window: NSWindow) -> Bool {
-        guard let root = popover?.contentViewController?.view.window else { return false }
-        var candidate: NSWindow? = window
-        while let current = candidate {
-            if current === root { return true }
-            candidate = current.parent ?? current.sheetParent
-        }
-        return false
-    }
-
-    private func closePopoverIfNeeded(at location: NSPoint, eventWindow: NSWindow? = nil) {
-        guard let popover, popover.isShown else { return }
-        guard trackingMenus.isEmpty else { return }
-        if let eventWindow, belongsToPopover(eventWindow) { return }
-        // Use the position of this click, before menu tracking can move the pointer.
-        guard Date().timeIntervalSince(popoverOpenedAt) > 0.25 else { return }
-        if let window = popover.contentViewController?.view.window, window.frame.contains(location) {
-            return
-        }
-        if let button = statusItem?.button, let buttonWindow = button.window,
-           buttonWindow.frame.contains(location) {
-            return
-        }
-        popover.performClose(nil)
-    }
-
-    // MARK: Context menu
-
-    private func showContextMenu(_ sender: NSStatusBarButton) {
-        guard let store else { return }
-        let menu = NSMenu()
-
-        let data = store.model.data
-        let header = NSMenuItem(title: data.connected ? "\(data.network) · \(data.statusText)" : L10n.t("未连接", "Disconnected"),
-                                action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        menu.addItem(.separator())
-        let relogin = NSMenuItem(title: L10n.t("重新登录", "Sign In Again"), action: #selector(relogin), keyEquivalent: "")
-        relogin.target = self
-        relogin.isEnabled = !store.model.busy
-        menu.addItem(relogin)
-
-        // A single manual opt-in: the icon shows signal strength by default.
-        let rate = NSMenuItem(title: L10n.t("显示网速", "Show Speed"),
-                              action: #selector(toggleRate(_:)), keyEquivalent: "")
-        rate.target = self
-        rate.state = store.menuBarStyle.showsRate ? .on : .off
-        menu.addItem(rate)
-
-        let languageItem = NSMenuItem(title: "Language / 语言", action: nil, keyEquivalent: "")
-        let languageMenu = NSMenu(title: "Language / 语言")
-        let languageChoices: [(AppLanguage, String)] = [
-            (.system, "System / 跟随系统"),
-            (.zhHans, "简体中文"),
-            (.en, "English")
-        ]
-        for (lang, title) in languageChoices {
-            let item = NSMenuItem(title: title, action: #selector(selectLanguage(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = lang.rawValue
-            item.state = store.language == lang ? .on : .off
-            languageMenu.addItem(item)
-        }
-        languageItem.submenu = languageMenu
-        menu.addItem(languageItem)
-
-        menu.addItem(.separator())
-        // Ticking "save to Keychain" needs a matching way out: the item's ACL only lets
-        // this app delete it, so without this there is no way to forget it again.
-        let forget = NSMenuItem(title: L10n.t("清除已保存的密码", "Forget Saved Password"),
-                                action: #selector(forgetCredential), keyEquivalent: "")
-        forget.target = self
-        menu.addItem(forget)
-
-        let about = NSMenuItem(title: L10n.t("关于 FiberHome CPE Manager", "About FiberHome CPE Manager"),
-                               action: #selector(showAbout), keyEquivalent: "")
-        about.target = self
-        menu.addItem(about)
-        menu.addItem(.separator())
-        let quit = NSMenuItem(title: L10n.t("退出应用", "Quit"), action: #selector(quit), keyEquivalent: "q")
-        quit.target = self
-        menu.addItem(quit)
-
-        // Attach, click, detach: the item must keep left-click opening the popover.
-        statusItem?.menu = menu
-        sender.performClick(nil)
-        statusItem?.menu = nil
-    }
-
-    @objc private func selectLanguage(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let language = AppLanguage(rawValue: raw) else { return }
-        store?.setLanguage(language)
-    }
-
-    @objc private func toggleRate(_ sender: NSMenuItem) {
-        guard let store else { return }
-        let next: MenuBarStyle = store.menuBarStyle.showsRate ? .signalOnly : .signalAndRate
-        store.setMenuBarStyle(next)
-        refreshStatusItem()
-    }
-
     @objc private func forgetCredential() {
         store?.forgetCredential()
     }
 
     @objc private func relogin() {
         store?.relogin()
-        showPanel()
-    }
-
-    @objc private func showAbout() {
-        store?.openAbout()
-        showPanel()
-    }
-
-    private func showPanel() {
-        guard let popover, let button = statusItem?.button else { return }
-        if !popover.isShown { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
-        popoverOpenedAt = Date()
-        popover.contentViewController?.view.window?.makeKey()
-        NSApp.activate(ignoringOtherApps: true)
+        openDesktopWindow()
     }
 
     @objc private func quit() {
@@ -555,7 +407,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     /// repopulate a page after its live data has been erased.
     private var dataEpoch = UUID()
     private var uplinkOperationID: UUID?
-    private var aboutReturnRoute: ShellView.Route = .connect
+    private var aboutReturnRoute: ShellRoute = .connect
     private var radioReadInFlight = false
     private var radioReadGeneration = 0
     private var mobileReadInFlight = false
@@ -575,6 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var smsRefreshQueue = SMSRefreshQueue()
     private var lastSMSReadAt = Date.distantPast
     private var popoverVisible = false
+    private var desktopWindowVisible = false
 
     private let keychain = CredentialStore()
     /// Set by the delegate; invoked after every sample so the status item redraws.
@@ -611,6 +464,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.reconnectRetryDelay = reconnectRetryDelay
         self.language = preferences.language
         model.menuBarStyle = preferences.menuBarStyle
+        model.themePreset = preferences.themePreset
+        model.customThemeColors = preferences.customThemeColors
+        LiquidTokens.applyTheme(preferences.themePreset, customColors: preferences.customThemeColors)
+        model.showInDock = preferences.showInDock
+        model.isRememberingCredential = preferences.rememberConnection
         model.draftAddress = GatewayDetector.detectDefaultGateway() ?? model.draftAddress
         wireCallbacks()
         observeLanguageChanges()
@@ -623,6 +481,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.languageObserver = nil
         }
         disconnectSession(preservingDraft: false)
+    }
+
+    var showInDock: Bool { model.showInDock }
+
+    func setShowInDock(_ show: Bool) {
+        preferences.showInDock = show
+        model.showInDock = show
+    }
+
+    var themePreset: AppThemePreset { model.themePreset }
+    var customThemeColors: CustomThemeColors { model.customThemeColors }
+
+    func setThemePreset(_ preset: AppThemePreset) {
+        preferences.themePreset = preset
+        model.themePreset = preset
+        LiquidTokens.applyTheme(preset)
+    }
+
+    func setCustomThemeColors(_ colors: CustomThemeColors) {
+        preferences.customThemeColors = colors
+        preferences.themePreset = .custom
+        model.customThemeColors = colors
+        model.themePreset = .custom
+        LiquidTokens.applyTheme(.custom, customColors: colors)
     }
 
     func setLanguage(_ newLanguage: AppLanguage) {
@@ -818,6 +700,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.markVisibleThreadRead()
             self?.reloadMessages(quiet: true)
         }
+        model.onRadioSelected = { [weak self] in
+            self?.reloadRadioLocks()
+        }
+        model.onNetworkServicesSelected = { [weak self] in
+            self?.reloadDDNS()
+            self?.reloadPortMappings()
+        }
     }
 
     func activate() {
@@ -838,9 +727,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    func setDesktopWindowVisible(_ visible: Bool) {
+        desktopWindowVisible = visible
+        guard visible else { return }
+        activate()
+        if model.route != .connect, model.desktopSection == .sms {
+            markVisibleThreadRead()
+            reloadMessages(quiet: true)
+        }
+    }
+
     private var visibleSMSConversationID: String? {
-        guard popoverVisible, model.route == .main, model.tab == 3,
-              model.smsRoute != .threads else { return nil }
+        let popoverShowingSMS = popoverVisible && model.route == .main && model.tab == 3 && model.smsRoute != .threads
+        let desktopShowingSMS = desktopWindowVisible && model.route != .connect && model.desktopSection == .sms
+        guard popoverShowingSMS || desktopShowingSMS else { return nil }
         if let selected = model.selectedThreadID { return selected }
         let number = model.draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
         return number.isEmpty ? nil : number
@@ -1447,7 +1347,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             stale = false
             model.data.connected = true
             publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: language))
-            let controlsVisible = model.route == .main && model.tab == 2
+            let controlsVisible = (popoverVisible && model.route == .main && model.tab == 2)
+                || (desktopWindowVisible && model.route != .connect && (model.desktopSection == .router || model.desktopSection == .cellular))
             let settingsDue = !wasLive || includeSettings
                 || (controlsVisible
                     && Date().timeIntervalSince(lastSettingsReadAt) >= Self.settingsRefreshInterval)
@@ -1457,17 +1358,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             }
             if !wasLive || includeSettings {
                 reloadReservations()
-                if model.route == .ddns { reloadDDNS() }
-                if model.route == .portMapping { reloadPortMappings() }
+                if model.route == .ddns || (desktopWindowVisible && model.desktopSection == .router) { reloadDDNS() }
+                if model.route == .portMapping || (desktopWindowVisible && model.desktopSection == .router) { reloadPortMappings() }
             }
             // The SMS page hits `get_sms_data` every 3 seconds while visible,
             // AND immediately whenever the device's reported `smsCount` changes.
-            let smsVisible = popoverVisible && model.route == .main && model.tab == 3
+            let smsVisible = (popoverVisible && model.route == .main && model.tab == 3)
+                || (desktopWindowVisible && model.route != .connect && model.desktopSection == .sms)
             let smsCountChanged = reading.snapshot.smsCount != previousSMSCount
             if !wasLive || smsCountChanged || (smsVisible && SMSRefreshPolicy.isDue(lastRead: lastSMSReadAt)) {
                 reloadMessages(quiet: true)
             }
-            if !wasLive || (includeSettings && model.route == .cellular) { reloadRadioLocks() }
+            if !wasLive || (includeSettings && (model.route == .cellular || (desktopWindowVisible && model.desktopSection == .cellular))) {
+                reloadRadioLocks()
+            }
         } catch CPEError.busy {
             return
         } catch {
@@ -1480,6 +1384,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let nextData = PageData(snapshot: reading.snapshot, devices: reading.devices,
                                 stale: false, connected: true)
         if model.data != nextData { model.data = nextData }
+        model.recordThroughput(downloadBps: reading.snapshot.downloadBps,
+                               uploadBps: reading.snapshot.uploadBps)
         // Assigning an equal array still re-renders every row; an open context menu is rebuilt
         // by that and closes, so publish only real changes.
         if model.devices != reading.devices { model.devices = reading.devices }

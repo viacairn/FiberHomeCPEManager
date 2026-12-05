@@ -44,4 +44,14 @@ public enum PasswordInput {
         }
         return result
     }
+
+    /// Restricts password text to Western/ASCII printable characters (0x20...0x7E)
+    /// after normalizing full-width forms and common CJK punctuation.
+    public static func westernOnly(_ password: String) -> String {
+        var result = ""
+        for scalar in halfWidth(password).unicodeScalars where (0x20...0x7E).contains(scalar.value) {
+            result.unicodeScalars.append(scalar)
+        }
+        return result
+    }
 }

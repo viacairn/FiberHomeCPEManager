@@ -23,4 +23,8 @@ struct PasswordInputTests {
         #expect(PasswordInput.issue(in: "") == .empty)
     }
 
+    @Test func westernOnlyStripsNonASCIICharactersAfterNormalization() {
+        #expect(PasswordInput.westernOnly("密码Admin１２３。，！😀") == "Admin123.,!")
+        #expect(PasswordInput.westernOnly("中文测试") == "")
+    }
 }

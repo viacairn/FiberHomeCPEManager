@@ -1,41 +1,52 @@
 import SwiftUI
 import FHCPECore
 
-// MARK: - ShadcnInput
+// MARK: - LiquidInput
 
-/// Crisp 7pt-rounded shadcn text input with hover border and 2pt focus ring.
-public struct ShadcnInput: View {
+public struct LiquidInput: View {
     @Binding public var text: String
     public let placeholder: String
     public var secure: Bool = false
     public var leadingSymbol: String? = nil
     public var monospaced: Bool = false
-    public var height: CGFloat = 30
+    public var height: CGFloat = 31
+    public var pill: Bool = false
     public var onSubmit: (() -> Void)? = nil
 
     @FocusState private var focused: Bool
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
-    public init(_ placeholder: String, text: Binding<String>, secure: Bool = false,
-                leadingSymbol: String? = nil, monospaced: Bool = false,
-                height: CGFloat = 30, onSubmit: (() -> Void)? = nil) {
+    public init(
+        _ placeholder: String,
+        text: Binding<String>,
+        secure: Bool = false,
+        leadingSymbol: String? = nil,
+        monospaced: Bool = false,
+        height: CGFloat = 31,
+        pill: Bool = false,
+        onSubmit: (() -> Void)? = nil
+    ) {
         self.placeholder = placeholder
         self._text = text
         self.secure = secure
         self.leadingSymbol = leadingSymbol
         self.monospaced = monospaced
         self.height = height
+        self.pill = pill
         self.onSubmit = onSubmit
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ShadcnTokens.Radius.control, style: .continuous)
+        let shape = RoundedRectangle(
+            cornerRadius: pill ? height / 2 : LiquidTokens.Radius.control,
+            style: pill ? .circular : .continuous
+        )
         HStack(spacing: 6) {
             if let leadingSymbol {
                 Image(systemName: leadingSymbol)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(ShadcnTokens.mutedForeground)
+                    .foregroundStyle(focused ? LiquidTokens.signalInk : LiquidTokens.inkSecondary)
             }
             Group {
                 if secure {
@@ -45,32 +56,31 @@ public struct ShadcnInput: View {
                 }
             }
             .textFieldStyle(.plain)
-            .font(monospaced ? .system(size: 11.5).monospacedDigit() : .system(size: 11.5))
-            .foregroundStyle(enabled ? ShadcnTokens.foreground : ShadcnTokens.subtleForeground)
+            .font(monospaced ? .system(size: 11.5, design: .monospaced) : .system(size: 12))
+            .foregroundStyle(enabled ? LiquidTokens.ink : LiquidTokens.inkTertiary)
             .focused($focused)
             .onSubmit { onSubmit?() }
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, pill ? 12 : 10)
         .frame(height: height)
-        .background(enabled ? ShadcnTokens.inputBackground : ShadcnTokens.muted, in: shape)
+        .background(enabled ? LiquidTokens.inputBackground : LiquidTokens.well, in: shape)
         .overlay(
             shape.strokeBorder(
-                focused ? ShadcnTokens.accent : (hovering ? ShadcnTokens.borderStrong : ShadcnTokens.border),
-                lineWidth: focused ? 1.25 : 1
+                focused ? LiquidTokens.signal
+                    : (hovering ? LiquidTokens.borderStrong : LiquidTokens.border),
+                lineWidth: focused ? 1.25 : 0.85
             )
         )
         .overlay(
-            shape.inset(by: -1.5).stroke(focused ? ShadcnTokens.ring : .clear, lineWidth: 2)
+            shape.inset(by: -1.5).stroke(focused ? LiquidTokens.focusRing : .clear, lineWidth: 2)
         )
         .onHover { hovering = $0 }
     }
 }
 
-// MARK: - ShadcnSwitchStyle
+// MARK: - LiquidSwitchStyle
 
-/// Custom-drawn deterministic switch toggle that never washes out to flat gray in
-/// non-key popovers or offscreen snapshots while preserving native Toggle accessibility.
-public struct ShadcnSwitchStyle: ToggleStyle {
+public struct LiquidSwitchStyle: ToggleStyle {
     public var accentTrack: Bool
 
     public init(accentTrack: Bool = true) {
@@ -78,10 +88,10 @@ public struct ShadcnSwitchStyle: ToggleStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        ShadcnSwitchBody(configuration: configuration, accentTrack: accentTrack)
+        LiquidSwitchBody(configuration: configuration, accentTrack: accentTrack)
     }
 
-    private struct ShadcnSwitchBody: View {
+    private struct LiquidSwitchBody: View {
         let configuration: Configuration
         let accentTrack: Bool
         @Environment(\.isEnabled) private var enabled
@@ -92,21 +102,24 @@ public struct ShadcnSwitchStyle: ToggleStyle {
         var body: some View {
             Button {
                 guard enabled else { return }
-                withAnimation(.easeOut(duration: 0.14)) {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                     configuration.isOn.toggle()
                 }
             } label: {
                 ZStack(alignment: on ? .trailing : .leading) {
                     Capsule()
                         .fill(trackColor)
-                        .frame(width: 32, height: 18)
+                        .frame(width: 34, height: 19)
                         .overlay(
-                            Capsule().strokeBorder(on ? .clear : ShadcnTokens.borderStrong, lineWidth: 0.75)
+                            Capsule().strokeBorder(
+                                on ? LiquidTokens.specularTop.opacity(0.30) : LiquidTokens.borderStrong,
+                                lineWidth: 0.75
+                            )
                         )
                     Circle()
-                        .fill(thumbColor)
-                        .frame(width: 14, height: 14)
-                        .shadow(color: Color.black.opacity(0.18), radius: 1.5, x: 0, y: 0.5)
+                        .fill(on ? LiquidTokens.signalForeground : Color.white)
+                        .frame(width: 15, height: 15)
+                        .shadow(color: Color.black.opacity(0.20), radius: 1.5, x: 0, y: 0.5)
                         .padding(2)
                 }
                 .contentShape(Capsule())
@@ -120,36 +133,28 @@ public struct ShadcnSwitchStyle: ToggleStyle {
 
         private var trackColor: Color {
             if on {
-                return accentTrack ? ShadcnTokens.accent : ShadcnTokens.primary
+                return accentTrack ? LiquidTokens.signal : LiquidTokens.wavelength
             }
-            return hovering && enabled ? ShadcnTokens.secondaryHover : ShadcnTokens.secondary
-        }
-
-        private var thumbColor: Color {
-            if on && !accentTrack {
-                return ShadcnTokens.primaryForeground
-            }
-            return .white
+            return hovering && enabled ? LiquidTokens.controlHover : LiquidTokens.controlFill
         }
     }
 }
 
-// MARK: - ShadcnCheckboxStyle
+// MARK: - LiquidCheckboxStyle
 
-/// Crisp 4pt-rounded checkbox that stays high-contrast across non-key/offscreen renders.
-public struct ShadcnCheckboxStyle: ToggleStyle {
+public struct LiquidCheckboxStyle: ToggleStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        ShadcnCheckboxBody(configuration: configuration)
+        LiquidCheckboxBody(configuration: configuration)
     }
 
-    private struct ShadcnCheckboxBody: View {
+    private struct LiquidCheckboxBody: View {
         let configuration: Configuration
         @Environment(\.isEnabled) private var enabled
 
         var body: some View {
-            let box = RoundedRectangle(cornerRadius: 4, style: .continuous)
+            let box = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
             Button {
                 guard enabled else { return }
                 configuration.isOn.toggle()
@@ -157,15 +162,15 @@ public struct ShadcnCheckboxStyle: ToggleStyle {
                 HStack(spacing: 6) {
                     ZStack {
                         box
-                            .fill(configuration.isOn ? ShadcnTokens.primary : ShadcnTokens.inputBackground)
-                            .frame(width: 14, height: 14)
+                            .fill(configuration.isOn ? LiquidTokens.signal : LiquidTokens.inputBackground)
+                            .frame(width: 15, height: 15)
                         box
-                            .strokeBorder(configuration.isOn ? ShadcnTokens.primary : ShadcnTokens.borderStrong, lineWidth: 1)
-                            .frame(width: 14, height: 14)
+                            .strokeBorder(configuration.isOn ? LiquidTokens.signal : LiquidTokens.borderStrong, lineWidth: 1)
+                            .frame(width: 15, height: 15)
                         if configuration.isOn {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(ShadcnTokens.primaryForeground)
+                                .foregroundStyle(LiquidTokens.signalForeground)
                         }
                     }
                     configuration.label
@@ -178,61 +183,64 @@ public struct ShadcnCheckboxStyle: ToggleStyle {
     }
 }
 
-// MARK: - ShadcnTabs
+// MARK: - LiquidSegmentedControl
 
-/// Crisp shadcn segmented tabs (`muted` track with elevated `card` active pill).
-public struct ShadcnTabs<ID: Hashable>: View {
+public struct LiquidSegmentedControl<ID: Hashable>: View {
     public struct Item: Identifiable {
         public let id: ID
         public let title: String
-        public init(id: ID, title: String) {
+        public let symbol: String?
+        public init(id: ID, title: String, symbol: String? = nil) {
             self.id = id
             self.title = title
+            self.symbol = symbol
         }
     }
 
     public let items: [Item]
     @Binding public var selection: ID
     public var height: CGFloat
-    public var pill: Bool
 
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.fhcpemGlassEnabled) private var glassEnabled
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    public init(items: [Item], selection: Binding<ID>, height: CGFloat = 28, pill: Bool = false) {
+    public init(items: [Item], selection: Binding<ID>, height: CGFloat = 28) {
         self.items = items
         self._selection = selection
         self.height = height
-        self.pill = pill
     }
 
     public var body: some View {
-        let track = RoundedRectangle(cornerRadius: pill ? height / 2 : 8, style: pill ? .circular : .continuous)
-        let activeShape = RoundedRectangle(cornerRadius: pill ? max(4, (height - 6) / 2) : ShadcnTokens.Radius.chip, style: pill ? .circular : .continuous)
+        let track = Capsule(style: .circular)
         HStack(spacing: 2) {
             ForEach(items) { item in
                 let selected = item.id == selection
                 Button {
                     guard enabled else { return }
-                    withAnimation(.easeOut(duration: 0.14)) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                         selection = item.id
                     }
                 } label: {
-                    Text(item.title)
-                        .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? ShadcnTokens.foreground : ShadcnTokens.mutedForeground)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: height - 6)
-                        .background {
-                            if selected {
-                                activeShape
-                                    .fill(ShadcnTokens.card)
-                                    .overlay(activeShape.strokeBorder(ShadcnTokens.border, lineWidth: 0.75))
-                                    .shadow(color: ShadcnTokens.shadow, radius: 2, x: 0, y: 1)
-                            }
+                    HStack(spacing: 4) {
+                        if let symbol = item.symbol {
+                            Image(systemName: symbol)
+                                .font(.system(size: 10, weight: .semibold))
                         }
-                        .contentShape(activeShape)
+                        Text(item.title)
+                            .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .foregroundStyle(selected ? LiquidTokens.signalInk : LiquidTokens.inkSecondary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: height - 6)
+                    .background {
+                        if selected {
+                            selectedIndicator
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
@@ -243,16 +251,27 @@ public struct ShadcnTabs<ID: Hashable>: View {
         }
         .padding(3)
         .frame(height: height)
-        .background(ShadcnTokens.muted, in: track)
-        .overlay(track.strokeBorder(ShadcnTokens.border, lineWidth: 0.75))
+        .background { trackBackground(track) }
         .opacity(enabled ? 1 : 0.55)
+    }
+
+    @ViewBuilder private var selectedIndicator: some View {
+        Capsule(style: .circular)
+            .fill(LiquidTokens.cardProminent)
+            .overlay(Capsule().strokeBorder(LiquidTokens.signalBorder, lineWidth: 0.75))
+            .shadow(color: LiquidTokens.shadow, radius: 2, x: 0, y: 1)
+    }
+
+    @ViewBuilder private func trackBackground(_ track: Capsule) -> some View {
+        track
+            .fill(LiquidTokens.well)
+            .overlay(track.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
     }
 }
 
-// MARK: - ShadcnSelect
+// MARK: - LiquidSelect
 
-/// Crisp shadcn dropdown trigger + popover menu with hover highlight and checkmark.
-public struct ShadcnSelect<ID: Hashable>: View {
+public struct LiquidSelect<ID: Hashable>: View {
     public struct Option: Identifiable {
         public let id: ID
         public let title: String
@@ -281,16 +300,19 @@ public struct ShadcnSelect<ID: Hashable>: View {
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
-    public init(options: [Option], selection: Binding<ID>,
-                placeholder: String = "—",
-                fullWidth: Bool = false,
-                minWidth: CGFloat? = nil,
-                popoverWidth: CGFloat = 156,
-                height: CGFloat = 28,
-                arrowEdge: Edge = .bottom,
-                highlightActive: Bool = false,
-                pill: Bool = false,
-                onSelect: ((ID) -> Void)? = nil) {
+    public init(
+        options: [Option],
+        selection: Binding<ID>,
+        placeholder: String = "—",
+        fullWidth: Bool = false,
+        minWidth: CGFloat? = nil,
+        popoverWidth: CGFloat = 160,
+        height: CGFloat = 28,
+        arrowEdge: Edge = .bottom,
+        highlightActive: Bool = false,
+        pill: Bool = true,
+        onSelect: ((ID) -> Void)? = nil
+    ) {
         self.options = options
         self._selection = selection
         self.placeholder = placeholder
@@ -309,7 +331,10 @@ public struct ShadcnSelect<ID: Hashable>: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: pill ? height / 2 : ShadcnTokens.Radius.control, style: pill ? .circular : .continuous)
+        let shape = RoundedRectangle(
+            cornerRadius: pill ? height / 2 : LiquidTokens.Radius.control,
+            style: pill ? .circular : .continuous
+        )
         Button {
             guard enabled, !options.isEmpty else { return }
             open.toggle()
@@ -319,8 +344,8 @@ public struct ShadcnSelect<ID: Hashable>: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(
                         !enabled
-                            ? ShadcnTokens.subtleForeground
-                            : (highlightActive ? ShadcnTokens.accentInk : ShadcnTokens.foreground)
+                            ? LiquidTokens.inkTertiary
+                            : (highlightActive ? LiquidTokens.signalInk : LiquidTokens.ink)
                     )
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -329,17 +354,17 @@ public struct ShadcnSelect<ID: Hashable>: View {
                 }
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(ShadcnTokens.mutedForeground)
+                    .foregroundStyle(LiquidTokens.inkSecondary)
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 10)
             .frame(minWidth: minWidth, maxWidth: fullWidth ? .infinity : nil)
             .frame(height: height)
-            .background(enabled ? ShadcnTokens.inputBackground : ShadcnTokens.muted, in: shape)
+            .background(enabled ? LiquidTokens.inputBackground : LiquidTokens.well, in: shape)
             .overlay(
                 shape.strokeBorder(
-                    open ? ShadcnTokens.accent
-                        : (hovering && enabled ? ShadcnTokens.borderStrong : ShadcnTokens.border),
-                    lineWidth: open ? 1.25 : 1
+                    open ? LiquidTokens.signal
+                        : (hovering && enabled ? LiquidTokens.borderStrong : LiquidTokens.border),
+                    lineWidth: open ? 1.25 : 0.85
                 )
             )
             .contentShape(shape)
@@ -353,7 +378,7 @@ public struct ShadcnSelect<ID: Hashable>: View {
         .popover(isPresented: $open, arrowEdge: arrowEdge) {
             VStack(spacing: 2) {
                 ForEach(options) { option in
-                    ShadcnSelectRow(
+                    LiquidSelectRow(
                         title: option.title,
                         detail: option.detail,
                         selected: option.id == selection,
@@ -369,12 +394,12 @@ public struct ShadcnSelect<ID: Hashable>: View {
                 }
             }
             .padding(5)
-            .background(ShadcnTokens.card)
+            .background(LiquidTokens.cardProminent)
         }
     }
 }
 
-private struct ShadcnSelectRow: View {
+private struct LiquidSelectRow: View {
     let title: String
     let detail: String?
     let selected: Bool
@@ -383,30 +408,30 @@ private struct ShadcnSelectRow: View {
     @State private var hovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(ShadcnTokens.foreground)
+                    .foregroundStyle(selected ? LiquidTokens.signalInk : LiquidTokens.ink)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let detail {
                     Text(detail)
                         .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(ShadcnTokens.mutedForeground)
+                        .foregroundStyle(LiquidTokens.inkSecondary)
                 }
                 Image(systemName: "checkmark")
                     .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(ShadcnTokens.accentInk)
+                    .foregroundStyle(LiquidTokens.signalInk)
                     .opacity(selected ? 1 : 0)
                     .frame(width: 12)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .frame(minWidth: width, idealWidth: width)
-            .frame(height: 26)
-            .background(hovering ? ShadcnTokens.muted : .clear, in: shape)
+            .frame(height: 27)
+            .background(hovering ? LiquidTokens.well : .clear, in: shape)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
@@ -418,7 +443,6 @@ private struct ShadcnSelectRow: View {
 
 // MARK: - LanguageSwitcher
 
-/// Reusable bilingual language selector (`System / 中文 / EN`) backed by `Preferences`.
 public struct LanguageSwitcher: View {
     public var compact: Bool
     @State private var selected: AppLanguage = L10n.current
@@ -428,19 +452,23 @@ public struct LanguageSwitcher: View {
     }
 
     public var body: some View {
-        let items: [ShadcnTabs<AppLanguage>.Item] = [
+        let items: [LiquidSegmentedControl<AppLanguage>.Item] = [
             .init(id: .system, title: compact ? L10n.t("自动", "Auto") : L10n.t("跟随系统", "System")),
             .init(id: .zhHans, title: compact ? "中文" : "简体中文"),
             .init(id: .en, title: compact ? "EN" : "English")
         ]
-        ShadcnTabs(items: items, selection: Binding(
-            get: { selected },
-            set: { next in
-                selected = next
-                let prefs = Preferences()
-                prefs.language = next
-            }
-        ), height: compact ? 24 : 28, pill: true)
+        LiquidSegmentedControl(
+            items: items,
+            selection: Binding(
+                get: { selected },
+                set: { next in
+                    selected = next
+                    let prefs = Preferences()
+                    prefs.language = next
+                }
+            ),
+            height: compact ? 26 : 30
+        )
         .onReceive(NotificationCenter.default.publisher(for: .appLanguageDidChange).receive(on: RunLoop.main)) { _ in
             selected = L10n.current
         }
