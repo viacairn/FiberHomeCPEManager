@@ -27,7 +27,7 @@ public enum Theme {
     public static let desktopDefaultHeight: CGFloat = 730
     public static let desktopMinWidth: CGFloat = 860
     public static let desktopMinHeight: CGFloat = 560
-    public static let desktopSidebarWidth: CGFloat = 196
+    public static let desktopSidebarWidth: CGFloat = 204
 
     public static var canvasHeight: CGFloat {
         compactHeight - topInset - tabBarGap - tabBarHeight - tabBarBottomInset

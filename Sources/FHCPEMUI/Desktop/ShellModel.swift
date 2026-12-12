@@ -17,7 +17,7 @@ public enum DesktopSection: String, CaseIterable, Identifiable, Sendable, Hashab
         case .sms: L10n.t("短信", "Messages")
         case .cellular: L10n.t("蜂窝网络", "Cellular")
         case .devices: L10n.t("在线设备", "Devices")
-        case .router: L10n.t("设备管理", "Device Management")
+        case .router: L10n.t("设备管理", "Router")
         }
     }
 
@@ -43,6 +43,7 @@ public enum ShellRoute: Equatable, Sendable {
     public var route: ShellRoute
     public var tab: Int
     public var desktopSection: DesktopSection = .overview
+    public var sidebarVisible = true
     public var desktopSettingsPresented = false
     public var data: PageData
     public var throughputHistory: [ThroughputSample] = []
@@ -151,8 +152,19 @@ public enum ShellRoute: Equatable, Sendable {
     /// Mirrors the login page's Keychain opt-in; applied on a successful connect.
     public var savePassword = false
     public var detectGateway: () -> Void = {}
-    /// Text of the inline reply box (cleared when the conversation is left or sent).
-    public var replyBody = ""
+    private var replies: [String: String] = [:]
+    public var failedSMS: (phone: String, body: String)?
+    /// Per-thread inline reply text (kept independent from `draftBody` and other threads).
+    public var replyBody: String {
+        get { replies[selectedThreadID ?? threads.first?.id ?? ""] ?? "" }
+        set {
+            if selectedThreadID == nil, let first = threads.first?.id {
+                selectedThreadID = first
+            }
+            let recipient = selectedThreadID ?? ""
+            replies[recipient] = newValue.isEmpty ? nil : newValue
+        }
+    }
     public var toggleSSID: (WiFiNetwork, Bool) -> Void = { _, _ in }
     public var renameSSID: (WiFiNetwork, String) -> Void = { _, _ in }
     public var saveReboot: (Bool, String, String) -> Void = { _, _, _ in }
@@ -206,7 +218,7 @@ public enum ShellRoute: Equatable, Sendable {
         throughputHistory = []
         devices = []; cells = []; settings = nil; radioLocks = nil; lockMode = .unknown
         threads = []; selectedThreadID = nil; smsRoute = .threads; smsLastSync = nil
-        draftNumber = ""; draftBody = ""; replyBody = ""
+        draftNumber = ""; draftBody = ""; replies.removeAll(); failedSMS = nil
         smsBusy = false; settingsBusy = false; lockBusy = false; uplinkSwitchTarget = nil
         rebooting = false
         mobileNetwork = nil; wanConnections = []; ddnsEntries = []; portMappings = []

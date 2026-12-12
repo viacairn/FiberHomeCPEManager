@@ -175,7 +175,7 @@ public struct CustomThemeModeColors: Codable, Equatable, Sendable {
         canvas: 0xF5F6F8, card: 0xECEEF2, glassChrome: 0xF8F9FB, well: 0xE5E7EC,
         border: 0xD5D9E0, borderStrong: 0xB8BFC9,
         ink: 0x111317, inkSecondary: 0x5B616C,
-        signal: 0x0A96F5, signalForeground: 0xF8FBFE, signalFill: 0xD2ECFF,
+        signal: 0x0072D0, signalForeground: 0xF8FBFE, signalFill: 0xD2ECFF,
         wavelength: 0x557CF2, warning: 0x9E6B24, danger: 0xB8464B
     )
 

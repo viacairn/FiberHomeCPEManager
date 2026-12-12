@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var languageObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DesktopAppearance.applySaved()
         NSApp.setActivationPolicy(.regular)
         let store = AppStore()
         self.store = store
@@ -96,10 +97,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.store?.setCustomThemeColors(colors)
         }
         store.model.reloginAction = { [weak self] in
-            self?.store?.relogin()
+            self?.relogin()
         }
         store.model.forgetCredentialAction = { [weak self] in
-            self?.store?.forgetCredential()
+            self?.forgetCredential()
         }
     }
 
@@ -115,24 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
 
-        let controller = NSHostingController(rootView: DesktopShellView(model: store.model))
-        controller.sizingOptions = []
-        let defaultSize = NSSize(width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight)
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: defaultSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "FiberHome CPE Manager"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
-        window.minSize = NSSize(width: Theme.desktopMinWidth, height: Theme.desktopMinHeight)
-        window.collectionBehavior.insert(.fullScreenPrimary)
-        window.isReleasedWhenClosed = false
-        window.contentViewController = controller
-        window.setContentSize(defaultSize)
+        let window = DesktopShellView(model: store.model).makeWindow()
         window.delegate = self
         if !window.setFrameUsingName("FiberHomeCPEManagerDesktopWindowV5") {
             window.center()
@@ -288,6 +272,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let viewMenu = NSMenu(title: L10n.t("显示", "View"))
         viewItem.submenu = viewMenu
 
+        let sidebarItem = NSMenuItem(title: L10n.t("切换侧边栏", "Toggle Sidebar"),
+                                     action: #selector(toggleSidebarFromMenu), keyEquivalent: "s")
+        sidebarItem.keyEquivalentModifierMask = [.command, .control]
+        sidebarItem.target = self
+        viewMenu.addItem(sidebarItem)
+        viewMenu.addItem(.separator())
+
         let sectionItems: [(DesktopSection, String)] = [
             (.overview, "1"), (.sms, "2"), (.cellular, "3"),
             (.devices, "4"), (.router, "5")
@@ -330,9 +321,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Task { [weak self] in await self?.store?.refreshOnce(includeSettings: true) }
     }
 
+    @objc private func toggleSidebarFromMenu() {
+        guard let store, store.model.route != .connect else { return }
+        store.model.sidebarVisible.toggle()
+    }
+
     @objc private func selectDesktopSectionFromMenu(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
-              let section = DesktopSection(rawValue: raw) else { return }
+              let section = DesktopSection(rawValue: raw),
+              store?.model.route != .connect else { return }
         store?.model.desktopSection = section
         openDesktopWindow()
     }
@@ -343,30 +340,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return event }
             guard self.trackingMenus.isEmpty else { return event }
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let isCommand = flags.contains(.command)
+            let chars = event.charactersIgnoringModifiers?.lowercased()
             let desktopActive = self.desktopWindow?.isKeyWindow == true
+            let sheetOpen = self.desktopWindow?.attachedSheet != nil
+            let isConnectedRoute = self.store?.model.route != .connect
 
-            if isCommand, event.charactersIgnoringModifiers?.lowercased() == "o", !flags.contains(.shift) {
+            if flags == .command, chars == "o" {
                 self.openDesktopWindow()
                 return nil
             }
-            if isCommand, event.charactersIgnoringModifiers == "," {
+            if flags == .command, chars == "," {
                 self.openDesktopWindow()
                 self.store?.model.desktopSettingsPresented = true
                 return nil
             }
-            if isCommand, event.charactersIgnoringModifiers?.lowercased() == "q" {
+            if flags == .command, chars == "q" {
                 NSApp.terminate(nil)
                 return nil
             }
-            if isCommand, let characters = event.charactersIgnoringModifiers,
-               desktopActive, self.desktopWindow?.attachedSheet == nil {
+            if flags == [.command, .control], chars == "s",
+               desktopActive, !sheetOpen, isConnectedRoute {
+                self.store?.model.sidebarVisible.toggle()
+                return nil
+            }
+            if flags == .command, let characters = chars,
+               desktopActive, !sheetOpen, isConnectedRoute {
                 let sections: [DesktopSection] = [.overview, .sms, .cellular, .devices, .router]
                 if let digit = Int(characters), (1...sections.count).contains(digit) {
                     self.store?.model.desktopSection = sections[digit - 1]
                     return nil
                 }
-                if characters.lowercased() == "r" {
+                if characters == "r" {
                     Task { [weak self] in await self?.store?.refreshOnce(includeSettings: true) }
                     return nil
                 }
@@ -376,11 +380,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func forgetCredential() {
-        store?.forgetCredential()
+        guard let store, store.model.isRememberingCredential else { return }
+        let alert = NSAlert()
+        alert.messageText = L10n.t("清除已保存的密码？", "Forget saved password?")
+        alert.informativeText = L10n.t("将删除钥匙串中的密码。当前会话保持连接，下次启动需要手动登录。",
+                                      "This deletes the Keychain entry. The current session stays connected. Sign in manually on next launch.")
+        alert.addButton(withTitle: L10n.t("清除", "Forget")).hasDestructiveAction = true
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            store.forgetCredential()
+        }
     }
 
     @objc private func relogin() {
-        store?.relogin()
+        guard let store else { return }
+        if store.model.route != .connect {
+            let alert = NSAlert()
+            alert.messageText = L10n.t("切换路由器或重新登录？", "Switch router or sign in again?")
+            alert.informativeText = L10n.t("将退出当前会话并清除未发送的短信和未保存的设备设置。已保存的钥匙串密码不变。",
+                                          "Ends the session and discards unsent messages and unsaved router edits. Saved passwords stay in Keychain.")
+            alert.addButton(withTitle: L10n.t("继续", "Continue")).hasDestructiveAction = true
+            alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        store.model.desktopSettingsPresented = false
+        store.relogin()
         openDesktopWindow()
     }
 
@@ -702,6 +726,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onRadioSelected = { [weak self] in
             self?.reloadRadioLocks()
+            self?.reloadMobileNetwork()
         }
         model.onNetworkServicesSelected = { [weak self] in
             self?.reloadDDNS()
@@ -741,9 +766,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let popoverShowingSMS = popoverVisible && model.route == .main && model.tab == 3 && model.smsRoute != .threads
         let desktopShowingSMS = desktopWindowVisible && model.route != .connect && model.desktopSection == .sms
         guard popoverShowingSMS || desktopShowingSMS else { return nil }
-        if let selected = model.selectedThreadID { return selected }
-        let number = model.draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        return number.isEmpty ? nil : number
+        if model.smsRoute == .compose {
+            let number = model.draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            return number.isEmpty ? nil : number
+        }
+        return model.selectedThreadID ?? model.threads.first?.id
     }
 
     private func markVisibleThreadRead() {
@@ -1739,12 +1766,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await session.sendSMS(to: thread.phone, body: text)
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 self.model.smsBusy = false
+                self.model.failedSMS = nil
+                self.model.selectedThreadID = thread.phone
                 self.model.replyBody = ""
-                self.model.draftBody = ""
                 // Show the bubble immediately, then reconcile with the device twice: the
                 // firmware sometimes needs a moment to list the sent message.
                 self.appendSentMessage(to: thread.phone, body: text)
-                self.model.selectedThreadID = thread.phone
                 self.model.smsRoute = .thread
                 self.model.notices.show(L10n.t("短信已发送", "Message sent"), tone: .success)
                 self.reloadMessages(quiet: true)
@@ -1753,6 +1780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.reloadMessages(quiet: true)
             } catch {
                 guard self.isCurrent(id, epoch: epoch) else { return }
+                self.model.failedSMS = (thread.phone, text)
                 self.model.smsBusy = false
                 defer { self.runNextSMSRead() }
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
@@ -1781,8 +1809,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try await session.sendSMS(to: number, body: body)
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 self.model.smsBusy = false
+                self.model.failedSMS = nil
+                self.model.draftNumber = ""
                 self.model.draftBody = ""
-                self.model.replyBody = ""
                 self.appendSentMessage(to: number, body: body)
                 self.model.selectedThreadID = number
                 self.model.smsRoute = .thread
@@ -1794,6 +1823,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch {
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 // The draft is kept so the user can retry or copy it out.
+                self.model.failedSMS = (number, body)
                 self.model.smsBusy = false
                 defer { self.runNextSMSRead() }
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }

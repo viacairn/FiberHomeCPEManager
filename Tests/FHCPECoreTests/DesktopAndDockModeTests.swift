@@ -134,4 +134,90 @@ import Foundation
         #expect(abs(window.contentRect(forFrameRect: window.frame).width - Theme.desktopDefaultWidth) < 1)
         #expect(abs(window.contentRect(forFrameRect: window.frame).height - Theme.desktopDefaultHeight) < 1)
     }
+
+    @Test func desktopShellMakeWindowPreservesMinSizeAndKeepsScrollViewsInBounds() {
+        _ = NSApplication.shared
+        let model = ShellModel(route: .main)
+        model.desktopSection = .overview
+        var snap = DeviceSnapshot()
+        snap.model = "LG6851F"
+        snap.firmware = "RP0112"
+        snap.network = "5G"
+        snap.wanConnected = true
+        model.data = PageData(snapshot: snap, devices: [], stale: false, connected: true)
+        let narrow = NSSize(width: Theme.desktopMinWidth, height: Theme.desktopMinHeight)
+        let window = DesktopShellView(model: model).makeWindow(size: narrow)
+        window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        window.orderFrontRegardless()
+        defer { window.close() }
+
+        let hosting = window.contentViewController!.view
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        hosting.layoutSubtreeIfNeeded()
+
+        #expect(window.minSize == narrow)
+        #expect(window.contentMinSize == narrow)
+        #expect(abs(window.frame.width - Theme.desktopMinWidth) < 1)
+        #expect(abs(window.frame.height - Theme.desktopMinHeight) < 1)
+
+        func allScrollViews(in view: NSView) -> [NSScrollView] {
+            let own = (view as? NSScrollView).map { [$0] } ?? []
+            return own + view.subviews.flatMap { allScrollViews(in: $0) }
+        }
+        let scrollers = allScrollViews(in: hosting)
+        #expect(!scrollers.isEmpty)
+        for scroller in scrollers {
+            let frame = scroller.convert(scroller.bounds, to: hosting)
+            #expect(hosting.bounds.insetBy(dx: -1, dy: -1).contains(frame))
+        }
+    }
+
+    @Test func shellModelIsolatesPerThreadReplyDraftsAndClearsFailedSMSOnReset() {
+        let model = ShellModel(route: .main)
+        model.selectedThreadID = "10010"
+        model.replyBody = "check balance"
+        model.draftBody = "new compose draft"
+
+        model.selectedThreadID = "10086"
+        #expect(model.replyBody == "")
+        model.replyBody = "check bill"
+
+        model.selectedThreadID = "10010"
+        #expect(model.replyBody == "check balance")
+        #expect(model.draftBody == "new compose draft")
+
+        model.failedSMS = ("10010", "check balance")
+        model.resetSession()
+        #expect(model.failedSMS == nil)
+        #expect(model.replyBody == "")
+        #expect(model.draftBody == "")
+    }
+
+    @Test func manualThemeHexParserAndBuiltInContrastChecks() {
+        #expect(DesktopSettingsSheet.parseHex("#0072D0") == 0x0072D0)
+        #expect(DesktopSettingsSheet.parseHex(" 18a4ff ") == 0x18A4FF)
+        #expect(DesktopSettingsSheet.parseHex("#FFF") == nil)
+        #expect(DesktopSettingsSheet.parseHex("#GGGGGG") == nil)
+
+        for preset in AppThemePreset.builtInCases {
+            let palette = LiquidThemePalette.palette(for: preset)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.light.ink, palette.light.canvas) >= 4.5)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.dark.ink, palette.dark.canvas) >= 4.5)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.light.signalForeground, palette.light.signal) >= 4.5)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.dark.signalForeground, palette.dark.signal) >= 4.5)
+        }
+        #expect(CustomThemeModeColors.defaultLight.signal == LiquidThemePalette.chatGPTGlass.light.signal)
+        #expect(DesktopSettingsSheet.contrastRatio(
+            CustomThemeModeColors.defaultLight.signalForeground,
+            CustomThemeModeColors.defaultLight.signal
+        ) >= 4.5)
+    }
+
+    @Test func routerSectionTitleIsConciseInEnglish() {
+        let previous = L10n.overrideLanguage
+        defer { L10n.overrideLanguage = previous }
+        L10n.overrideLanguage = .en
+        #expect(DesktopSection.router.title == "Router")
+    }
 }

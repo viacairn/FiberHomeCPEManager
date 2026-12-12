@@ -11,12 +11,15 @@ struct LoginPasswordField: View {
     let secure: Bool
     @FocusState.Binding var focus: ConnectionField?
     let onSubmit: () -> Void
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         let placeholder = L10n.t("请输入管理员密码", "Enter admin password")
         RomanPasswordRepresentable(
             text: $text,
             secure: secure,
+            enabled: enabled,
+            textColor: NSColor(LiquidTokens.ink),
             placeholder: placeholder,
             isFocused: focus == .password,
             onFocusChange: { active in
@@ -58,6 +61,8 @@ private final class RomanPlainTextField: NSTextField {
 private struct RomanPasswordRepresentable: NSViewRepresentable {
     @Binding var text: String
     let secure: Bool
+    let enabled: Bool
+    let textColor: NSColor
     let placeholder: String
     let isFocused: Bool
     let onFocusChange: (Bool) -> Void
@@ -88,7 +93,8 @@ private struct RomanPasswordRepresentable: NSViewRepresentable {
         field.usesSingleLineMode = true
         field.lineBreakMode = .byTruncatingHead
         field.font = NSFont.systemFont(ofSize: 12)
-        field.textColor = NSColor.labelColor
+        field.textColor = textColor
+        field.isEnabled = enabled
         field.placeholderString = placeholder
         field.contentType = .password
         (field.cell as? NSTextFieldCell)?.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
@@ -103,6 +109,11 @@ private struct RomanPasswordRepresentable: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
+        if field.isEnabled != enabled {
+            field.isEnabled = enabled
+            field.isEditable = enabled
+        }
+        field.textColor = enabled ? textColor : NSColor.tertiaryLabelColor
         if field.placeholderString != placeholder {
             field.placeholderString = placeholder
         }

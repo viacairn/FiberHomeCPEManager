@@ -8,7 +8,7 @@ struct SMSMessageBubble: View {
     var body: some View {
         let bubbleShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         HStack(alignment: .bottom, spacing: 0) {
-            if message.isSent { Spacer(minLength: 42) }
+            if message.isSent { Spacer(minLength: 0) }
             VStack(alignment: message.isSent ? .trailing : .leading, spacing: 3) {
                 Text(message.body)
                     .font(.system(size: 12, weight: .regular))
@@ -44,7 +44,8 @@ struct SMSMessageBubble: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-            if !message.isSent { Spacer(minLength: 42) }
+            .containerRelativeFrame(.horizontal, alignment: message.isSent ? .trailing : .leading) { width, _ in width * 0.72 }
+            if !message.isSent { Spacer(minLength: 0) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)

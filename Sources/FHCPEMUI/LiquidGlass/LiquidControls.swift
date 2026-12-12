@@ -11,6 +11,7 @@ public struct LiquidInput: View {
     public var monospaced: Bool = false
     public var height: CGFloat = 31
     public var pill: Bool = false
+    public var clearable: Bool = false
     public var onSubmit: (() -> Void)? = nil
 
     @FocusState private var focused: Bool
@@ -25,6 +26,7 @@ public struct LiquidInput: View {
         monospaced: Bool = false,
         height: CGFloat = 31,
         pill: Bool = false,
+        clearable: Bool = false,
         onSubmit: (() -> Void)? = nil
     ) {
         self.placeholder = placeholder
@@ -34,6 +36,7 @@ public struct LiquidInput: View {
         self.monospaced = monospaced
         self.height = height
         self.pill = pill
+        self.clearable = clearable
         self.onSubmit = onSubmit
     }
 
@@ -60,6 +63,17 @@ public struct LiquidInput: View {
             .foregroundStyle(enabled ? LiquidTokens.ink : LiquidTokens.inkTertiary)
             .focused($focused)
             .onSubmit { onSubmit?() }
+            if clearable, enabled, !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.t("清除", "Clear"))
+            }
         }
         .padding(.horizontal, pill ? 12 : 10)
         .frame(height: height)
@@ -445,7 +459,7 @@ private struct LiquidSelectRow: View {
 
 public struct LanguageSwitcher: View {
     public var compact: Bool
-    @State private var selected: AppLanguage = L10n.current
+    @State private var selected: AppLanguage = L10n.overrideLanguage ?? L10n.current
 
     public init(compact: Bool = false) {
         self.compact = compact
@@ -470,7 +484,7 @@ public struct LanguageSwitcher: View {
             height: compact ? 26 : 30
         )
         .onReceive(NotificationCenter.default.publisher(for: .appLanguageDidChange).receive(on: RunLoop.main)) { _ in
-            selected = L10n.current
+            selected = L10n.overrideLanguage ?? L10n.current
         }
         .onAppear {
             selected = L10n.overrideLanguage ?? L10n.current

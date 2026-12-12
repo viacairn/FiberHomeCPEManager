@@ -370,11 +370,11 @@ public struct LiquidButtonStyle: ButtonStyle {
             guard enabled else { return LiquidTokens.inkTertiary }
             switch variant {
             case .primary: return LiquidTokens.signalForeground
-            case .wavelength: return .white
+            case .wavelength: return LiquidTokens.signalForeground
             case .glass: return LiquidTokens.ink
             case .secondary: return LiquidTokens.ink
             case .ghost: return hovering ? LiquidTokens.ink : LiquidTokens.inkSecondary
-            case .destructive: return .white
+            case .destructive: return LiquidTokens.signalForeground
             case .destructiveGlass: return LiquidTokens.vermilionInk
             }
         }
@@ -390,7 +390,7 @@ public struct LiquidButtonStyle: ButtonStyle {
             case .secondary: return hovering ? LiquidTokens.controlHover : LiquidTokens.controlFill
             case .ghost: return hovering ? LiquidTokens.well : .clear
             case .destructive: return hovering ? LiquidTokens.vermilionHover : LiquidTokens.vermilion
-            case .destructiveGlass: return hovering ? LiquidTokens.vermilionFill.opacity(1.2) : LiquidTokens.vermilionFill
+            case .destructiveGlass: return hovering ? LiquidTokens.vermilion.opacity(0.24) : LiquidTokens.vermilionFill
             }
         }
 

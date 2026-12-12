@@ -7,14 +7,39 @@ import FHCPECore
 /// live telemetry & Dock attach/detach control, and high-density multi-column workspaces.
 public struct DesktopShellView: View {
     @Bindable public var model: ShellModel
-    @State private var sidebarVisible = true
     @State private var activeLanguage: AppLanguage = L10n.overrideLanguage ?? L10n.current
     @State private var activeTheme: AppThemePreset = LiquidTokens.currentTheme
-    @State private var themeRevision: Int = LiquidTokens.themeRevision
     @State private var languageTick = 0
 
-    public init(model: ShellModel) {
+    public init(model: ShellModel, sidebarVisible: Bool? = nil) {
         self.model = model
+        if let sidebarVisible {
+            model.sidebarVisible = sidebarVisible
+        }
+    }
+
+    public func makeWindow(size: NSSize = NSSize(width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight)) -> NSWindow {
+        let controller = NSHostingController(rootView: self)
+        controller.sizingOptions = [.minSize]
+        controller.safeAreaRegions = []
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "FiberHome CPE Manager"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        let minSize = NSSize(width: Theme.desktopMinWidth, height: Theme.desktopMinHeight)
+        window.contentMinSize = minSize
+        window.minSize = minSize
+        window.setContentSize(size)
+        return window
     }
 
     private var unreadSMS: Int {
@@ -36,14 +61,9 @@ public struct DesktopShellView: View {
                 rootLayout
             }
         }
-        .frame(
-            minWidth: Theme.desktopMinWidth,
-            idealWidth: Theme.desktopDefaultWidth,
-            minHeight: Theme.desktopMinHeight,
-            idealHeight: Theme.desktopDefaultHeight
-        )
+        .frame(minWidth: Theme.desktopMinWidth, maxWidth: .infinity, minHeight: Theme.desktopMinHeight, maxHeight: .infinity)
+        .ignoresSafeArea(.container, edges: .top)
         .background(LiquidCanvasBackdrop(material: .underWindowBackground))
-        .id(themeRevision)
         .overlay(alignment: .topTrailing) {
             AppNoticeStack(center: model.notices)
                 .frame(maxWidth: 360)
@@ -65,13 +85,27 @@ public struct DesktopShellView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .appThemePresetDidChange).receive(on: RunLoop.main)) { note in
             activeTheme = (note.object as? AppThemePreset) ?? LiquidTokens.currentTheme
-            themeRevision = LiquidTokens.themeRevision
         }
         .onChange(of: model.desktopSection) { _, section in
+            clearAutoFocus()
             triggerSectionLoads(for: section)
+        }
+        .onAppear {
+            if model.route != .connect {
+                clearAutoFocus()
+            }
         }
         .sheet(isPresented: $model.desktopSettingsPresented) {
             DesktopSettingsSheet(model: model)
+        }
+    }
+
+    /// Prevents AppKit from auto-focusing search or schedule fields when a workspace mounts.
+    private func clearAutoFocus() {
+        DispatchQueue.main.async {
+            if let window = NSApp.keyWindow, window.firstResponder is NSTextView {
+                window.makeFirstResponder(nil)
+            }
         }
     }
 
@@ -92,7 +126,7 @@ public struct DesktopShellView: View {
             desktopConnectStage
         } else {
             HStack(spacing: 0) {
-                if sidebarVisible {
+                if model.sidebarVisible {
                     flatSidebar
                         .transition(.move(edge: .leading).combined(with: .opacity))
                     Rectangle()
@@ -109,7 +143,7 @@ public struct DesktopShellView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .animation(.spring(response: 0.28, dampingFraction: 0.88), value: sidebarVisible)
+            .animation(.spring(response: 0.28, dampingFraction: 0.88), value: model.sidebarVisible)
         }
     }
 
@@ -118,14 +152,14 @@ public struct DesktopShellView: View {
     private var sidebarToggleButton: some View {
         Button {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                sidebarVisible.toggle()
+                model.sidebarVisible.toggle()
             }
         } label: {
             Image(systemName: "sidebar.left")
                 .font(.system(size: 12.5, weight: .semibold))
         }
         .buttonStyle(LiquidButtonStyle(.glass, size: .icon, pill: true))
-        .help(sidebarVisible
+        .help(model.sidebarVisible
               ? L10n.t("隐藏侧边栏 (⌘⌃S)", "Hide Sidebar (⌘⌃S)")
               : L10n.t("显示侧边栏 (⌘⌃S)", "Show Sidebar (⌘⌃S)"))
     }
@@ -316,8 +350,8 @@ public struct DesktopShellView: View {
 
     private var unifiedTopBar: some View {
         HStack(spacing: 10) {
-            if !sidebarVisible {
-                Spacer().frame(width: 68) // Clear native traffic lights when sidebar is hidden
+            if !model.sidebarVisible {
+                Spacer().frame(width: 70) // Clear native traffic lights when sidebar is hidden
                 sidebarToggleButton
             }
 

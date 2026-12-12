@@ -1,10 +1,12 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 import FHCPECore
 import FHCPEMUI
 
-/// Development-only renderer. Mounts the macOS Desktop SwiftUI shell offscreen and writes PNGs
-/// so layout and visual alignment can be inspected without Screen Recording permission.
+/// Development-only renderer. Mounts the real macOS Desktop SwiftUI window and captures
+/// only its own synthetic window via ScreenCaptureKit so compositor-backed Liquid Glass,
+/// native traffic lights, and visual effects match the shipped app bundle.
 @main
 struct UIRender {
     @MainActor private static var previewWindow: NSWindow?
@@ -28,31 +30,77 @@ struct UIRender {
             arguments["AppleShowScrollBars"] = "Always"
             UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
         }
+        var size = NSSize(width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight)
+        if let option = args.first(where: { $0.hasPrefix("--size=") }) {
+            let parts = option.dropFirst("--size=".count).split(separator: "x", omittingEmptySubsequences: false)
+            guard parts.count == 2, let width = Int(parts[0]), let height = Int(parts[1]),
+                  CGFloat(width) >= Theme.desktopMinWidth, CGFloat(height) >= Theme.desktopMinHeight else {
+                fputs("UIRender: expected --size=WIDTHxHEIGHT (minimum \(Int(Theme.desktopMinWidth))x\(Int(Theme.desktopMinHeight)))\n", stderr)
+                exit(1)
+            }
+            size = NSSize(width: width, height: height)
+        }
+
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         if args.contains("--interactive-preview") || ProcessInfo.processInfo.environment["FHCPEM_INTERACTIVE_PREVIEW"] == "1" {
             app.setActivationPolicy(.regular)
-            let model = Fixtures().connected()
-            let controller = NSHostingController(rootView: DesktopShellView(model: model))
-            let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                backing: .buffered, defer: false
-            )
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.title = L10n.t("FiberHome CPE Manager · 模拟数据预览", "FiberHome CPE Manager · Preview")
-            window.contentViewController = controller
-            window.center()
-            window.makeKeyAndOrderFront(nil)
-            previewWindow = window
-            app.activate(ignoringOtherApps: true)
-            app.run()
+            if args.contains("--dark") {
+                app.appearance = NSAppearance(named: .darkAqua)
+            } else if args.contains("--light") {
+                app.appearance = NSAppearance(named: .aqua)
+            }
+            installPreviewMenu()
+            do {
+                let model = try Fixtures().connected()
+                let window = DesktopShellView(model: model).makeWindow(size: size)
+                window.title = L10n.t("FiberHome CPE Manager · 模拟数据预览", "FiberHome CPE Manager · Preview")
+                window.center()
+                window.makeKeyAndOrderFront(nil)
+                previewWindow = window
+                app.activate(ignoringOtherApps: true)
+                app.run()
+            } catch {
+                fputs("UIRender: failed to build preview fixture: \(error)\n", stderr)
+                exit(1)
+            }
             return
         }
 
+        Task { @MainActor in
+            await run(args: args, size: size)
+            exit(0)
+        }
+        app.run()
+    }
+
+    @MainActor
+    private static func installPreviewMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu(title: "UIRender")
+        appItem.submenu = appMenu
+        appMenu.addItem(NSMenuItem(title: L10n.t("退出预览", "Quit Preview"),
+                                   action: #selector(NSApplication.terminate(_:)),
+                                   keyEquivalent: "q"))
+
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        let editMenu = NSMenu(title: L10n.t("编辑", "Edit"))
+        editItem.submenu = editMenu
+        editMenu.addItem(NSMenuItem(title: L10n.t("剪切", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("拷贝", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("粘贴", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: L10n.t("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        NSApp.mainMenu = mainMenu
+    }
+
+    @MainActor
+    static func run(args: [String], size: NSSize) async {
         let outDir = args.dropFirst().first { !$0.hasPrefix("--") } ?? "./render"
         let dark = args.contains("--dark")
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         do {
             try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         } catch {
@@ -62,9 +110,9 @@ struct UIRender {
 
         let pages = args.first { $0.hasPrefix("--pages=") }
             .map { Set($0.dropFirst("--pages=".count).split(separator: ",").map(String.init)) }
-        let renderer = Renderer(outputDirectory: outDir, dark: dark, pages: pages)
+        let renderer = Renderer(outputDirectory: outDir, dark: dark, pages: pages, size: size)
         do {
-            try renderer.renderAll()
+            try await renderer.renderAll()
             print("wrote \(renderer.written.count) images to \(outDir)")
             for path in renderer.written { print(path) }
             let report = (outDir as NSString).appendingPathComponent("layout.json")
@@ -75,18 +123,20 @@ struct UIRender {
             fputs("UIRender: render/write failed: \(error)\n", stderr)
             exit(1)
         }
-        if !renderer.horizontalOverflow.isEmpty {
-            for issue in renderer.horizontalOverflow { print("LAYOUT FAIL: \(issue)") }
+        if !renderer.layoutIssues.isEmpty {
+            for issue in renderer.layoutIssues { print("LAYOUT FAIL: \(issue)") }
             exit(2)
         }
     }
 }
 
 private enum RenderError: Error, LocalizedError {
+    case windowNotFound(String)
     case bitmapCreationFailed(String)
     case pngEncodingFailed(String)
     var errorDescription: String? {
         switch self {
+        case .windowNotFound(let name): "Cannot locate renderer window for \(name)"
         case .bitmapCreationFailed(let name): "Failed to create bitmap for \(name)"
         case .pngEncodingFailed(let name): "Failed to encode PNG for \(name)"
         }
@@ -98,20 +148,21 @@ final class Renderer {
     let outputDirectory: String
     let dark: Bool
     let pages: Set<String>?
+    let size: NSSize
     var written: [String] = []
     var layoutMetrics: [[String: Any]] = []
-    var horizontalOverflow: [String] = []
+    var layoutIssues: [String] = []
     let fixtures = Fixtures()
 
-    init(outputDirectory: String, dark: Bool, pages: Set<String>?) {
+    init(outputDirectory: String, dark: Bool, pages: Set<String>?, size: NSSize) {
         self.outputDirectory = outputDirectory
         self.dark = dark
         self.pages = pages
+        self.size = size
     }
 
-    func renderAll() throws {
-        let reservation = try DHCPReservation(mac: "02:00:00:00:00:10", ip: "192.168.8.101")
-        LiquidTokens.applyTheme(.chatGPTGlass)
+    func renderAll() async throws {
+        LiquidTokens.applyTheme(.chatGPTGlass, customColors: CustomThemeColors())
 
         let desktopPages: [(String, DesktopSection)] = [
             ("desktop-01-home", .overview),
@@ -121,85 +172,130 @@ final class Renderer {
             ("desktop-05-manage", .router)
         ]
         for (name, section) in desktopPages {
-            try render(name, width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight) {
-                let model = fixtures.connected()
-                model.desktopSection = section
-                model.devices[0].mac = "02:00:00:00:00:10"
-                model.reservations = [reservation]
-                model.reserveIP = { _, _ in }
-                model.removeReservation = { _ in }
-                model.radioLocks = RadioLockState(
-                    cells: [LockedCell(index: 1, act: 2, arfcn: 634464, pci: 101)],
-                    lteBands: [1, 3, 8],
-                    nrBands: [41, 78]
-                )
-                return DesktopShellView(model: model)
-            }
+            let model = try fixtures.connected()
+            model.desktopSection = section
+            try await renderDesktop(name, model: model)
         }
-        try render("settings-01-main", width: 680, height: 404) {
+        try await renderDesktop("desktop-collapsed", model: try fixtures.connected(), sidebarVisible: false)
+
+        if pages?.contains("desktop-offline") == true {
+            let model = ShellModel(route: .main)
+            model.desktopSection = .overview
+            model.lanAddress = "192.168.8.1"
+        model.customThemeColors = CustomThemeColors()
+            try await renderDesktop("desktop-offline", model: model)
+        }
+        if pages?.contains("desktop-rebooting") == true {
+            let model = ShellModel(route: .main)
+            model.desktopSection = .router
+            model.rebooting = true
+            model.lanAddress = "192.168.8.1"
+        model.customThemeColors = CustomThemeColors()
+            try await renderDesktop("desktop-rebooting", model: model)
+        }
+        if pages?.contains("sms-compose") == true {
+            let model = try fixtures.connected()
+            model.desktopSection = .sms
+            model.smsRoute = .compose
+            model.draftNumber = "10010"
+            model.draftBody = L10n.t("流量查询", "Check data usage")
+            try await renderDesktop("sms-compose", model: model)
+        }
+        if pages?.contains("sms-retry") == true {
+            let model = try fixtures.connected()
+            model.desktopSection = .sms
+            model.selectedThreadID = model.threads.first?.id
+            model.replyBody = L10n.t("查询本月剩余流量", "Check remaining monthly data")
+            model.failedSMS = (model.threads.first?.phone ?? "10010", model.replyBody)
+            try await renderDesktop("sms-retry", model: model)
+        }
+
+        let settingsPages: [(String, DesktopSettingsSheet.Route, AppThemePreset)] = [
+            ("settings-01-main", .main, .chatGPTGlass),
+            ("settings-02-theme", .theme, .chatGPTGlass),
+            ("settings-03-manual", .manual, .custom)
+        ]
+        for (name, route, preset) in settingsPages where shouldRender(name) {
             LiquidTokens.applyTheme(.chatGPTGlass)
-            let model = fixtures.connected()
-            model.themePreset = .chatGPTGlass
-            return DesktopSettingsSheet(model: model, initialRoute: .main)
+            let model = try fixtures.connected()
+            model.themePreset = preset
+            try await renderSettings(name, model: model, route: route)
         }
-        try render("settings-02-theme", width: 680, height: 368) {
-            LiquidTokens.applyTheme(.chatGPTGlass)
-            let model = fixtures.connected()
-            model.themePreset = .chatGPTGlass
-            return DesktopSettingsSheet(model: model, initialRoute: .theme)
-        }
-        try render("settings-03-manual", width: 680, height: 422) {
-            LiquidTokens.applyTheme(.chatGPTGlass)
-            let model = fixtures.connected()
-            model.themePreset = .custom
-            return DesktopSettingsSheet(model: model, initialRoute: .manual)
-        }
+
         for (renderName, preset) in [("theme-warm-oat", AppThemePreset.warmOat),
-                                     ("theme-quiet-quartz", AppThemePreset.quietQuartz)] {
-            try render(renderName, width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight) {
-                LiquidTokens.applyTheme(preset)
-                let model = fixtures.connected()
-                model.themePreset = preset
-                model.desktopSection = .overview
-                model.devices[0].mac = "02:00:00:00:00:10"
-                model.reservations = [reservation]
-                return DesktopShellView(model: model)
-            }
+                                     ("theme-quiet-quartz", AppThemePreset.quietQuartz)] where shouldRender(renderName) {
+            LiquidTokens.applyTheme(preset)
+            let model = try fixtures.connected()
+            model.themePreset = preset
+            model.desktopSection = .overview
+            try await renderDesktop(renderName, model: model)
             LiquidTokens.applyTheme(.chatGPTGlass)
         }
-        try render("desktop-08-connect", width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight) {
-            DesktopShellView(model: fixtures.firstRun())
-        }
+
+        try await renderDesktop("desktop-08-connect", model: fixtures.firstRun())
     }
 
-    func render(_ name: String, width: CGFloat, height: CGFloat,
-                settleTime: TimeInterval = 0.35,
-                @ViewBuilder body: () -> some View) throws {
-        guard pages?.contains(name) != false else { return }
-        let root = body()
-            .frame(width: width, height: height)
-            .background(dark ? Color.black : Color.white)
-        let controller = NSHostingController(rootView: ForcedAppearance(content: root, dark: dark))
-        let hosting = controller.view
-        hosting.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        let window = NSWindow(contentRect: hosting.frame,
-                              styleMask: [.borderless],
-                              backing: .buffered, defer: false)
-        defer { window.orderOut(nil) }
-        window.contentViewController = controller
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.orderFrontRegardless()
-        hosting.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(settleTime))
-        hosting.layoutSubtreeIfNeeded()
-        if settleTime > 0.1 { RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
+    private func shouldRender(_ name: String) -> Bool {
+        pages?.contains(name) != false
+    }
 
+    func renderDesktop(_ name: String, model: ShellModel, sidebarVisible: Bool = true) async throws {
+        guard shouldRender(name) else { return }
+        let window = DesktopShellView(model: model, sidebarVisible: sidebarVisible).makeWindow(size: size)
+        try await capture(name, window: window, expectedSize: size)
+    }
+
+    func renderSettings(_ name: String, model: ShellModel, route: DesktopSettingsSheet.Route) async throws {
+        let sheet = DesktopSettingsSheet(model: model, initialRoute: route)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(LiquidTokens.border, lineWidth: 0.5)
+            )
+        let controller = NSHostingController(rootView: sheet)
+        let fitting = controller.sizeThatFits(in: NSSize(width: 680, height: 1000))
+        let contentSize = NSSize(width: 680, height: max(360, ceil(fitting.height)))
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: contentSize),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = NSColor.clear
+        window.hasShadow = false
+        window.isReleasedWhenClosed = false
+        window.contentViewController = controller
+        window.setContentSize(contentSize)
+        try await capture(name, window: window, expectedSize: nil)
+    }
+
+    func capture(_ name: String, window: NSWindow, expectedSize: NSSize?) async throws {
+        defer { window.close() }
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.center()
+        let hosting = window.contentViewController!.view
+        window.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        hosting.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(450))
+        hosting.layoutSubtreeIfNeeded()
+
+        if let expectedSize, window.frame.size != expectedSize {
+            layoutIssues.append("\(name): requested \(NSStringFromSize(expectedSize)), got \(NSStringFromSize(window.frame.size))")
+        }
         for scroller in scrollViews(in: hosting) {
             guard let document = scroller.documentView, scroller.contentSize.width > 0 else { continue }
             let extra = document.frame.width - scroller.contentSize.width
             let insets = scroller.contentInsets
+            let frame = scroller.convert(scroller.bounds, to: hosting)
+            if !hosting.bounds.insetBy(dx: -1, dy: -1).contains(frame) {
+                layoutIssues.append("\(name): scroll view \(NSStringFromRect(frame)) extends outside the window")
+            }
             layoutMetrics.append([
                 "page": name,
+                "window": NSStringFromSize(window.frame.size),
+                "scrollFrame": NSStringFromRect(frame),
                 "document": NSStringFromRect(document.frame),
                 "viewport": NSStringFromSize(scroller.contentSize),
                 "unobscuredHeight": scroller.contentSize.height - insets.top - insets.bottom,
@@ -207,15 +303,32 @@ final class Renderer {
                 "horizontalOverflow": extra,
                 "verticalOverflow": max(0, document.frame.height + insets.top + insets.bottom - scroller.contentSize.height)
             ])
-            if extra > 2 { horizontalOverflow.append("\(name): horizontal overflow \(extra) pt") }
+            if extra > 2 { layoutIssues.append("\(name): horizontal overflow \(extra) pt") }
         }
 
-        hosting.layoutSubtreeIfNeeded()
-        let bounds = hosting.bounds
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: bounds) else {
-            throw RenderError.bitmapCreationFailed(name)
+        let rep: NSBitmapImageRep
+        if #available(macOS 14.4, *) {
+            // cacheDisplay omits compositor-backed Liquid Glass and NSVisualEffectView layers.
+            let content = try await SCShareableContent.currentProcess
+            guard let ownWindow = content.windows.first(where: { $0.windowID == window.windowNumber }) else {
+                throw RenderError.windowNotFound(name)
+            }
+            let filter = SCContentFilter(desktopIndependentWindow: ownWindow)
+            let config = SCStreamConfiguration()
+            config.width = Int(window.frame.width * window.backingScaleFactor)
+            config.height = Int(window.frame.height * window.backingScaleFactor)
+            config.showsCursor = false
+            config.ignoreShadowsSingleWindow = true
+            config.ignoreGlobalClipSingleWindow = true
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            rep = NSBitmapImageRep(cgImage: image)
+        } else {
+            guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+                throw RenderError.bitmapCreationFailed(name)
+            }
+            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            rep = bitmap
         }
-        hosting.cacheDisplay(in: bounds, to: rep)
         guard let data = rep.representation(using: .png, properties: [:]) else {
             throw RenderError.pngEncodingFailed(name)
         }
@@ -227,16 +340,6 @@ final class Renderer {
     private func scrollViews(in view: NSView) -> [NSScrollView] {
         let own = (view as? NSScrollView).map { [$0] } ?? []
         return own + view.subviews.flatMap { scrollViews(in: $0) }
-    }
-}
-
-private struct ForcedAppearance<Content: View>: View {
-    let content: Content
-    let dark: Bool
-    var body: some View {
-        content
-            .preferredColorScheme(dark ? .dark : .light)
-            .environment(\.fhcpemGlassEnabled, false)
     }
 }
 
@@ -291,7 +394,7 @@ struct Fixtures {
 
     func devices() -> [ConnectedDevice] {
         [
-            .init(id: "1", name: "MacBook Pro", ip: "192.168.8.101", access: .wired, deviceType: "laptop", onlineSeconds: 18420),
+            .init(id: "1", name: "MacBook Pro", ip: "192.168.8.101", access: .wired, mac: "02:00:00:00:00:10", deviceType: "laptop", onlineSeconds: 18420),
             .init(id: "2", name: "iPhone", ip: "192.168.8.102", access: .wifi5G, deviceType: "phone", onlineSeconds: 9240),
             .init(id: "3", name: "Demo-Device-b42402", ip: "192.168.8.103", access: .wifi24G, hostname: "Demo-Device-2841e0", onlineSeconds: 3600),
             .init(id: "4", name: L10n.t("客厅电视", "Living Room TV"), ip: "192.168.8.104", access: .wired, deviceType: "tv", onlineSeconds: 43200),
@@ -353,10 +456,18 @@ struct Fixtures {
         ]
     }
 
-    func connected() -> ShellModel {
+    func connected() throws -> ShellModel {
         let model = ShellModel(route: .main, tab: 0,
                                data: PageData(snapshot: snapshot(), devices: devices(), stale: false, connected: true),
                                devices: devices(), cells: cells(), lockMode: .automatic)
+        model.reservations = [try DHCPReservation(mac: "02:00:00:00:00:10", ip: "192.168.8.101")]
+        model.reserveIP = { _, _ in }
+        model.removeReservation = { _ in }
+        model.radioLocks = RadioLockState(
+            cells: [LockedCell(index: 1, act: 2, arfcn: 634464, pci: 101)],
+            lteBands: [1, 3, 8],
+            nrBands: [41, 78]
+        )
         model.settings = settings()
         let wan = WANConnectionRef(device: 1, link: .ipoe, name: "1_INTERNET_R_VID_", enabled: true)
         model.mobileNetwork = MobileNetworkState(airplaneMode: false, cellularDataEnabled: true,
@@ -372,6 +483,16 @@ struct Fixtures {
         model.threads = threads()
         model.smsLastSync = Date()
         model.lanAddress = "192.168.8.1"
+        model.customThemeColors = CustomThemeColors()
+        model.setThemePreset = { [weak model] preset in
+            model?.themePreset = preset
+            LiquidTokens.applyTheme(preset)
+        }
+        model.setCustomThemeColors = { [weak model] colors in
+            model?.customThemeColors = colors
+            model?.themePreset = .custom
+            LiquidTokens.applyTheme(.custom, customColors: colors)
+        }
         model.throughputHistory = [
             .init(downloadBps: 42_000_000, uploadBps: 8_400_000),
             .init(downloadBps: 68_500_000, uploadBps: 11_200_000),

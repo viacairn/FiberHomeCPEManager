@@ -63,7 +63,7 @@ public struct LiquidThemePalette: Sendable {
     public let dark: Mode
 
     /// Preset 1: Sky Glass — inspired by latest iOS ChatGPT Liquid Glass
-    /// Light: airy alabaster cloud + frosted specular glass capsules + vivid sky-azure primary pill (#0A96F5).
+    /// Light: airy alabaster cloud + frosted specular glass capsules + vivid sky-azure primary pill (#0072D0).
     /// Dark: deep OLED obsidian (#060708) + tactile elevated charcoal bento tiles (#16181B) + luminous glass capsules + sky-azure (#14A3FF).
     public static let chatGPTGlass = LiquidThemePalette(
         light: Mode(
@@ -78,7 +78,7 @@ public struct LiquidThemePalette: Sendable {
             specularBottom: 0x111317, specularBottomAlpha: 0.055,
             border: 0xD6DAE1, borderStrong: 0xB8BFC9,
             ink: 0x111317, inkSecondary: 0x5B616C, inkTertiary: 0x737985,
-            signal: 0x0A96F5, signalHover: 0x0082DE, signalInk: 0x057BD1,
+            signal: 0x0072D0, signalHover: 0x0060B3, signalInk: 0x0062B8,
             signalFill: 0xD2ECFF, signalFillAlpha: 0.65,
             signalBorder: 0x89C9F8, signalForeground: 0xF8FBFE,
             wavelength: 0x557CF2, wavelengthHover: 0x4369DE, wavelengthInk: 0x4569D6,
@@ -302,13 +302,54 @@ public struct LiquidThemePalette: Sendable {
     }
 }
 
+/// App-wide appearance preference (System, Light, or Dark) applied to `NSApp.appearance`.
+public enum DesktopAppearance: String, CaseIterable, Identifiable, Sendable {
+    case system, light, dark
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .system: L10n.t("跟随系统", "System")
+        case .light: L10n.t("浅色", "Light")
+        case .dark: L10n.t("深色", "Dark")
+        }
+    }
+
+    @MainActor public static func applySaved() {
+        let value = UserDefaults.standard.string(forKey: "desktopAppearance") ?? "system"
+        (DesktopAppearance(rawValue: value) ?? .system).apply()
+    }
+
+    @MainActor public func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 /// Live-switchable Liquid Glass & Soft Pastel design tokens supporting 4 presets + Manual Custom studio.
 public enum LiquidTokens {
+    @Observable fileprivate final class PaletteState {
+        var preset: AppThemePreset = Preferences().themePreset
+        var colors: CustomThemeColors = Preferences().customThemeColors
+    }
+
+    private nonisolated(unsafe) static let paletteState = PaletteState()
+
     /// Active theme preset (loaded from user defaults; mutated via `applyTheme(_:customColors:)`).
-    public nonisolated(unsafe) static var currentTheme: AppThemePreset = Preferences().themePreset
+    public static var currentTheme: AppThemePreset {
+        get { paletteState.preset }
+        set { paletteState.preset = newValue }
+    }
     /// Active manual custom colors (loaded from user defaults).
-    public nonisolated(unsafe) static var customColors: CustomThemeColors = Preferences().customThemeColors
-    /// Monotonic revision bumped on every preset switch or manual color edit to force instant SwiftUI redraws.
+    public static var customColors: CustomThemeColors {
+        get { paletteState.colors }
+        set { paletteState.colors = newValue }
+    }
+    /// Monotonic revision bumped on every preset switch or manual color edit.
     public nonisolated(unsafe) static var themeRevision: Int = 0
 
     /// Applies a theme preset (and optional manual color table) immediately and notifies all views.

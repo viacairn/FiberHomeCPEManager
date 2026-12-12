@@ -19,11 +19,11 @@ python3 -m unittest discover -s script -p 'test_*.py'
 ```sh
 swift run UIRender render/light
 swift run UIRender render/dark --dark
-swift run UIRender --chrome-audit
-swift run UIRender --controls-performance-audit
+swift run UIRender render/narrow-en --lang=en --dark --size=860x560 --always-scrollbars
+swift run UIRender --interactive-preview
 ```
 
-渲染器使用真实视图和模拟数据，检查边界、布局和截图。性能审计区分首次控制页布局与重复切换，截图绘制时间单独记录，不能把截图开销当作交互延迟。
+渲染器复用与成品应用一致的 `DesktopShellView.makeWindow(size:)` 窗口工厂，并通过 `ScreenCaptureKit` 仅截取自身合成窗口，确保液态玻璃、原生红黄绿按钮与布局指标和成品 `.app` 保持一致；同时自动校验窗口尺寸、滚动视图边界与横向溢出。
 
 `script/ui_matrix.sh` 是可选的真实鼠标验证，需要运行器的 macOS 辅助功能权限。授权不足会返回退出码 2，不能计作通过。只在明确选用连接参数时才进入真机路径。
 

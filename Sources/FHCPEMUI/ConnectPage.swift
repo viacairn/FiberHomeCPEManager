@@ -36,11 +36,11 @@ public struct ConnectPage: View {
     }
 
     private func submit() {
+        guard !busy else { return }
         password = PasswordInput.westernOnly(password).trimmingCharacters(in: .whitespacesAndNewlines)
         if let issue = PasswordInput.issue(in: password) {
             focus = .password
             localValidationError = issue.message
-            notices?.show(issue.message, tone: .error)
             return
         }
         localValidationError = nil
@@ -71,6 +71,7 @@ public struct ConnectPage: View {
 
             field(L10n.t("设备 IP", "Device IP"), placeholder: "192.168.8.1",
                   text: $address, tag: .address,
+                  onSubmitField: { focus = .username },
                   accessory: {
                       Button(action: onDetectGateway) {
                           HStack(spacing: 3.5) {
@@ -81,6 +82,7 @@ public struct ConnectPage: View {
                           }
                       }
                       .buttonStyle(LiquidButtonStyle(.ghost, size: .xs, pill: true))
+                      .disabled(busy)
                       .accessibilityLabel(L10n.t("导入网关地址", "Detect gateway address"))
                   }) {
                 let stripped = Self.cleanAddress(address)
@@ -88,7 +90,8 @@ public struct ConnectPage: View {
             }
 
             field(L10n.t("账号", "Username"), placeholder: "admin",
-                  text: $username, tag: .username)
+                  text: $username, tag: .username,
+                  onSubmitField: { focus = .password })
 
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -102,6 +105,7 @@ public struct ConnectPage: View {
                             .foregroundStyle(LiquidTokens.inkSecondary)
                     }
                     .toggleStyle(LiquidCheckboxStyle())
+                    .disabled(busy)
                     .fixedSize()
                     .accessibilityLabel(L10n.t("保存密码", "Save Password"))
                 }
@@ -111,6 +115,7 @@ public struct ConnectPage: View {
                 HStack(spacing: 4) {
                     LoginPasswordField(text: $password, secure: !revealPassword, focus: $focus,
                                        onSubmit: submit)
+                        .disabled(busy)
                     Button {
                         revealPassword.toggle()
                         focus = .password
@@ -122,6 +127,7 @@ public struct ConnectPage: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(busy)
                     .accessibilityLabel(revealPassword
                                         ? L10n.t("隐藏密码", "Hide password")
                                         : L10n.t("显示密码", "Show password"))
@@ -129,11 +135,11 @@ public struct ConnectPage: View {
                 .padding(.leading, 10)
                 .padding(.trailing, 4)
                 .frame(height: 32)
-                .background(LiquidTokens.inputBackground, in: inputShape)
+                .background(busy ? LiquidTokens.well : LiquidTokens.inputBackground, in: inputShape)
                 .overlay(
                     inputShape.strokeBorder(
                         passwordFocused ? LiquidTokens.signal
-                            : (passwordHovering ? LiquidTokens.borderStrong : LiquidTokens.border),
+                            : (passwordHovering && !busy ? LiquidTokens.borderStrong : LiquidTokens.border),
                         lineWidth: passwordFocused ? 1.25 : 0.85
                     )
                 )
@@ -170,7 +176,8 @@ public struct ConnectPage: View {
 
     @ViewBuilder private func field<Accessory: View>(
         _ label: String, placeholder: String, text: Binding<String>,
-        tag: ConnectionField, secure: Bool = false, submit: Bool = false,
+        tag: ConnectionField, secure: Bool = false,
+        onSubmitField: (() -> Void)? = nil,
         @ViewBuilder accessory: () -> Accessory = { EmptyView() },
         onChange: (() -> Void)? = nil
     ) -> some View {
@@ -184,7 +191,8 @@ public struct ConnectPage: View {
             }
             GlassField(text: text, placeholder: placeholder, secure: secure,
                        focus: $focus, tag: tag)
-                .onSubmit { if submit { self.submit() } }
+                .disabled(busy)
+                .onSubmit { onSubmitField?() }
                 .onChange(of: text.wrappedValue) { _, _ in onChange?() }
         }
     }

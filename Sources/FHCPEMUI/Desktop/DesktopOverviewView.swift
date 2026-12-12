@@ -29,46 +29,84 @@ public struct DesktopOverviewView: View {
 
     public var body: some View {
         GeometryReader { geo in
+            let compact = geo.size.width < 760
             ScrollView(.vertical) {
                 VStack(spacing: 9) {
                     // Band 1: Unified Carrier + Dual-WAN + Registration Ribbon
-                    unifiedLinkRibbon
+                    unifiedLinkRibbon(compact: compact)
 
-                    // Band 2: Exact 4-Column Symmetrical KPI Matrix
-                    HStack(alignment: .top, spacing: 9) {
-                        throughputCell(
-                            title: L10n.t("下行速率", "Download"),
-                            symbol: "arrow.down",
-                            rateBits: data.snapshot?.downloadBps,
-                            series: model.throughputHistory.map(\.downloadBps),
-                            lineColor: LiquidTokens.signal
-                        )
-                        throughputCell(
-                            title: L10n.t("上行速率", "Upload"),
-                            symbol: "arrow.up",
-                            rateBits: data.snapshot?.uploadBps,
-                            series: model.throughputHistory.map(\.uploadBps),
-                            lineColor: LiquidTokens.wavelength
-                        )
-                        dataBudgetCell
-                        systemVitalsCell
+                    // Band 2: Symmetrical KPI Matrix (2×2 when narrow, 4-col when wide)
+                    if compact {
+                        VStack(spacing: 9) {
+                            HStack(alignment: .top, spacing: 9) {
+                                throughputCell(
+                                    title: L10n.t("下行速率", "Download"),
+                                    symbol: "arrow.down",
+                                    rateBits: data.snapshot?.downloadBps,
+                                    series: model.throughputHistory.map(\.downloadBps),
+                                    lineColor: LiquidTokens.signal
+                                )
+                                throughputCell(
+                                    title: L10n.t("上行速率", "Upload"),
+                                    symbol: "arrow.up",
+                                    rateBits: data.snapshot?.uploadBps,
+                                    series: model.throughputHistory.map(\.uploadBps),
+                                    lineColor: LiquidTokens.wavelength
+                                )
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                            HStack(alignment: .top, spacing: 9) {
+                                dataBudgetCell
+                                systemVitalsCell
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        HStack(alignment: .top, spacing: 9) {
+                            throughputCell(
+                                title: L10n.t("下行速率", "Download"),
+                                symbol: "arrow.down",
+                                rateBits: data.snapshot?.downloadBps,
+                                series: model.throughputHistory.map(\.downloadBps),
+                                lineColor: LiquidTokens.signal
+                            )
+                            throughputCell(
+                                title: L10n.t("上行速率", "Upload"),
+                                symbol: "arrow.up",
+                                rateBits: data.snapshot?.uploadBps,
+                                series: model.throughputHistory.map(\.uploadBps),
+                                lineColor: LiquidTokens.wavelength
+                            )
+                            dataBudgetCell
+                            systemVitalsCell
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .fixedSize(horizontal: false, vertical: true)
 
-                    // Band 3: Hairlined RF Engineering Matrix (4 Gauges + 6x2 Spec Table)
+                    // Band 3: Hairlined RF Engineering Matrix (4 Gauges + Spec Table)
                     if data.shouldShowCellularSummary {
-                        rfEngineeringMatrix
+                        rfEngineeringMatrix(compact: compact)
                     }
 
-                    // Band 4: 50/50 Live Operations Strip (Cells + LAN Clients)
-                    // Stretches to stay dead-flush with the sidebar bottom baseline.
-                    HStack(alignment: .top, spacing: 9) {
-                        cellsSummaryTable
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        clientsSummaryTable
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    // Band 4: Live Operations Strip (Cells + LAN Clients)
+                    if compact {
+                        VStack(spacing: 9) {
+                            if data.shouldShowCellularSummary {
+                                cellsSummaryTable
+                            }
+                            clientsSummaryTable
+                        }
+                    } else {
+                        HStack(alignment: .top, spacing: 9) {
+                            if data.shouldShowCellularSummary {
+                                cellsSummaryTable
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            }
+                            clientsSummaryTable
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        }
+                        .frame(maxHeight: .infinity, alignment: .top)
                     }
-                    .frame(maxHeight: .infinity, alignment: .top)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 0)
@@ -81,111 +119,130 @@ public struct DesktopOverviewView: View {
 
     // MARK: - Band 1: Unified Link & WAN Ribbon
 
-    private var unifiedLinkRibbon: some View {
+    private func unifiedLinkRibbon(compact: Bool) -> some View {
         LiquidHeroPrism(padding: 0, spacing: 0, radius: LiquidTokens.Radius.card, isLive: data.isLive) {
-            HStack(spacing: 0) {
-                // Carrier & Radio Identity
-                HStack(spacing: 10) {
-                    if data.shouldShowCellularSummary {
-                        SignalBars(level: data.signalBars, activeColor: LiquidTokens.ink,
-                                   inactiveColor: LiquidTokens.borderStrong,
-                                   barWidth: 3.5, gap: 2.5, unit: 3.4)
-                    } else {
-                        Image(systemName: "cable.connector")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(LiquidTokens.ink)
+            if compact {
+                VStack(spacing: 0) {
+                    carrierIdentityBlock
+                    LiquidSeparator()
+                    HStack(spacing: 0) {
+                        wanFieldsStrip(compact: true)
                     }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(heroTitle)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(LiquidTokens.ink)
-                                .lineLimit(1)
-                            if let plmn = carrierPLMN {
-                                Text(plmn)
-                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(LiquidTokens.inkTertiary)
-                            }
-                        }
-                        if data.isLive, data.hasCellularSignal {
-                            HStack(spacing: 4) {
-                                tagText(data.network)
-                                if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
-                                    tagText(mode)
-                                }
-                                if data.bandText != "—" {
-                                    tagText(data.bandText)
-                                }
-                                tagText(data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC"))
-                            }
-                        } else {
-                            Text(data.snapshot?.formattedUplinkEvidence ?? data.statusText)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(LiquidTokens.inkSecondary)
-                                .lineLimit(1)
-                        }
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                verticalRule
-
-                ribbonField(
-                    label: L10n.t("蜂窝 WAN", "Cellular WAN"),
-                    value: data.wanAddress ?? (data.isLive
-                        ? (data.hasCellularSignal ? L10n.t("未连接", "Disconnected") : L10n.t("未插卡", "No SIM"))
-                        : "—"),
-                    mono: data.wanAddress != nil,
-                    muted: data.wanAddress == nil
-                )
-                .frame(width: 130)
-
-                verticalRule
-
-                ribbonField(
-                    label: L10n.t("以太网 WAN", "Ethernet WAN"),
-                    value: data.ethernetAddress ?? (data.isLive
-                        ? (data.ethernetConnected ? L10n.t("已连接", "Connected") : L10n.t("未接入", "Unplugged"))
-                        : "—"),
-                    mono: data.ethernetAddress != nil,
-                    muted: data.ethernetAddress == nil
-                )
-                .frame(width: 100)
-
-                verticalRule
-
-                ribbonField(
-                    label: L10n.t("当前上行", "Active Uplink"),
-                    value: data.isLive ? data.uplink.title : "—",
-                    mono: false,
-                    muted: !data.isLive
-                )
-                .frame(width: 88)
-
-                verticalRule
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.t("网络状态", "Status"))
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(LiquidTokens.inkTertiary)
-                    HStack(spacing: 5) {
-                        StatusDot(registrationDot, size: 6)
-                        Text(registrationLabel)
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .foregroundStyle(LiquidTokens.ink)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
+            } else {
+                HStack(spacing: 0) {
+                    carrierIdentityBlock
+                    verticalRule
+                    wanFieldsStrip(compact: false)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 10)
-                .frame(width: 90, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var carrierIdentityBlock: some View {
+        HStack(spacing: 10) {
+            if data.shouldShowCellularSummary {
+                SignalBars(level: data.signalBars, activeColor: LiquidTokens.ink,
+                           inactiveColor: LiquidTokens.borderStrong,
+                           barWidth: 3.5, gap: 2.5, unit: 3.4)
+            } else {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(LiquidTokens.ink)
+            }
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(heroTitle)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(LiquidTokens.ink)
+                        .lineLimit(1)
+                    if let plmn = carrierPLMN {
+                        Text(plmn)
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(LiquidTokens.inkTertiary)
+                            .fixedSize()
+                    }
+                }
+                if data.isLive, data.hasCellularSignal {
+                    HStack(spacing: 4) {
+                        tagText(data.network)
+                        if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
+                            tagText(mode)
+                        }
+                        if data.bandText != "—" {
+                            tagText(data.bandText)
+                        }
+                        tagText(data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC"))
+                    }
+                } else {
+                    Text(data.snapshot?.formattedUplinkEvidence ?? data.statusText)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(LiquidTokens.inkSecondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func wanFieldsStrip(compact: Bool) -> some View {
+        ribbonField(
+            label: L10n.t("蜂窝 WAN", "Cellular WAN"),
+            value: data.wanAddress ?? (data.isLive
+                ? (data.hasCellularSignal ? L10n.t("未连接", "Disconnected") : L10n.t("未插卡", "No SIM"))
+                : "—"),
+            mono: data.wanAddress != nil,
+            muted: data.wanAddress == nil
+        )
+        .frame(width: compact ? nil : 136)
+
+        verticalRule
+
+        ribbonField(
+            label: L10n.t("以太网 WAN", "Ethernet WAN"),
+            value: data.ethernetAddress ?? (data.isLive
+                ? (data.ethernetConnected ? L10n.t("已连接", "Connected") : L10n.t("未接入", "Unplugged"))
+                : "—"),
+            mono: data.ethernetAddress != nil,
+            muted: data.ethernetAddress == nil
+        )
+        .frame(width: compact ? nil : 136)
+
+        verticalRule
+
+        ribbonField(
+            label: L10n.t("当前上行", "Active Uplink"),
+            value: data.isLive ? data.uplink.title : "—",
+            mono: false,
+            muted: !data.isLive
+        )
+        .frame(width: compact ? nil : 92)
+
+        verticalRule
+
+        VStack(alignment: .leading, spacing: 3) {
+            Text(L10n.t("网络状态", "Status"))
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(LiquidTokens.inkTertiary)
+                .lineLimit(1)
+            HStack(spacing: 5) {
+                StatusDot(registrationDot, size: 6)
+                Text(registrationLabel)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(LiquidTokens.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .frame(width: compact ? nil : 96, alignment: .leading)
+        .frame(maxWidth: compact ? .infinity : nil, alignment: .leading)
     }
 
     private func ribbonField(label: String, value: String, mono: Bool, muted: Bool) -> some View {
@@ -211,6 +268,8 @@ public struct DesktopOverviewView: View {
         Text(text)
             .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
             .foregroundStyle(LiquidTokens.inkSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 5.5)
             .padding(.vertical, 1.5)
             .background(LiquidTokens.well, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -267,11 +326,15 @@ public struct DesktopOverviewView: View {
     private var dataBudgetCell: some View {
         let today = data.isLive ? MetricFormatter.bytes(data.snapshot?.todayBytes) : nil
         let month = data.isLive ? MetricFormatter.bytes(data.snapshot?.monthBytes) : nil
-        let share: Double = {
+        let rawShare: Double? = {
             guard data.isLive,
                   let t = data.snapshot?.todayBytes,
-                  let m = data.snapshot?.monthBytes, m > 0 else { return 0 }
-            return min(1, max(0.03, t / m))
+                  let m = data.snapshot?.monthBytes, m > 0 else { return nil }
+            return min(1, max(0, t / m))
+        }()
+        let barFraction: Double = {
+            guard let rawShare, rawShare > 0 else { return 0 }
+            return min(1, max(0.03, rawShare))
         }()
         return LiquidCard(padding: 12, spacing: 8, fillHeight: true) {
             HStack {
@@ -279,7 +342,7 @@ public struct DesktopOverviewView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(LiquidTokens.inkSecondary)
                 Spacer()
-                Text(share > 0 ? String(format: "%.1f%%", share * 100) : "—")
+                Text(rawShare.map { String(format: "%.1f%%", $0 * 100) } ?? "—")
                     .font(.system(size: 10, weight: .semibold).monospacedDigit())
                     .foregroundStyle(LiquidTokens.inkTertiary)
             }
@@ -296,13 +359,14 @@ public struct DesktopOverviewView: View {
 
             Spacer(minLength: 2)
 
-            RFGaugeMeter(fraction: share, tint: LiquidTokens.signal, height: 4.5)
+            RFGaugeMeter(fraction: barFraction, tint: LiquidTokens.signal, height: 4.5)
         }
         .frame(maxWidth: .infinity)
     }
 
     private var systemVitalsCell: some View {
-        LiquidCard(padding: 12, spacing: 6, fillHeight: true) {
+        let unreadSMS = data.isLive ? model.threads.reduce(0) { $0 + $1.unreadCount } : 0
+        return LiquidCard(padding: 12, spacing: 6, fillHeight: true) {
             HStack {
                 Text(L10n.t("设备状态", "System"))
                     .font(.system(size: 11, weight: .semibold))
@@ -318,13 +382,19 @@ public struct DesktopOverviewView: View {
             VStack(spacing: 5) {
                 Button(action: onOpenDevices) {
                     denseKVRow(L10n.t("在线终端", "Clients"),
-                               value: data.deviceCount.map { L10n.t("\($0) 台", "\($0)") } ?? "—")
+                               value: data.deviceCount.map { L10n.t("\($0) 台 ›", "\($0) ›") } ?? "—")
                 }
                 .buttonStyle(.plain)
                 LiquidSeparator()
                 Button(action: onOpenSMS) {
-                    denseKVRow(L10n.t("短信", "SMS"),
-                               value: data.smsCount.map { L10n.t("\($0) 条", "\($0)") } ?? "—")
+                    let smsText: String = {
+                        guard let count = data.smsCount else { return "—" }
+                        if unreadSMS > 0 {
+                            return L10n.t("\(unreadSMS) 未读 / \(count) ›", "\(unreadSMS) unread ›")
+                        }
+                        return L10n.t("\(count) 条 ›", "\(count) ›")
+                    }()
+                    denseKVRow(L10n.t("短信", "SMS"), value: smsText)
                 }
                 .buttonStyle(.plain)
                 LiquidSeparator()
@@ -355,7 +425,7 @@ public struct DesktopOverviewView: View {
 
     // MARK: - Band 3: Hairlined RF Engineering Matrix
 
-    private var rfEngineeringMatrix: some View {
+    private func rfEngineeringMatrix(compact: Bool) -> some View {
         let rsrpNum = MetricFormatter.number(data.radio.rsrp)
         let rsrqNum = MetricFormatter.number(data.radio.rsrq)
         let sinrNum = MetricFormatter.number(data.radio.sinr)
@@ -407,39 +477,78 @@ public struct DesktopOverviewView: View {
 
             LiquidSeparator()
 
-            // Row B: 6 equal aligned technical cells
-            HStack(spacing: 0) {
-                specCell("TAC", data.radio.tac, mono: true)
-                verticalRule
-                specCell(data.isNR ? "NCI" : "Cell ID", data.radio.cell.map(FieldFormat.hex), mono: true)
-                verticalRule
-                specCell("PCI", data.radio.pci, mono: true)
-                verticalRule
-                specCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
-                verticalRule
-                specCell(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power), mono: true)
-                verticalRule
-                specCell(L10n.t("载波聚合", "Carrier"), caLabel, mono: false)
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            if compact {
+                // 3×4 grid on narrow windows so NCI / Carrier never truncate
+                HStack(spacing: 0) {
+                    specCell("TAC", data.radio.tac, mono: true)
+                    verticalRule
+                    specCell(data.isNR ? "NCI" : "Cell ID", data.radio.cell.map(FieldFormat.hex), mono: true)
+                    verticalRule
+                    specCell("PCI", data.radio.pci, mono: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                LiquidSeparator()
+                HStack(spacing: 0) {
+                    specCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
+                    verticalRule
+                    specCell(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power), mono: true)
+                    verticalRule
+                    specCell(L10n.t("载波聚合", "Carrier"), caLabel, mono: false)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                LiquidSeparator()
+                HStack(spacing: 0) {
+                    specCell("CQI", data.radio.cqi, mono: true)
+                    verticalRule
+                    specCell("QCI", data.radio.qci, mono: true)
+                    verticalRule
+                    specCell(L10n.t("上行签约", "UL AMBR"), RadioFormatting.formatAmbr(data.radio.ulAmbrKbps), mono: false)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                LiquidSeparator()
+                HStack(spacing: 0) {
+                    specCell(L10n.t("下行签约", "DL AMBR"), RadioFormatting.formatAmbr(data.radio.dlAmbrKbps), mono: false)
+                    verticalRule
+                    specCell("SCS", normalizedRF(data.radio.scs), mono: true)
+                    verticalRule
+                    specCell("MIMO", normalizedRF(data.radio.mimo), mono: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                // Row B: 6 equal aligned technical cells
+                HStack(spacing: 0) {
+                    specCell("TAC", data.radio.tac, mono: true)
+                    verticalRule
+                    specCell(data.isNR ? "NCI" : "Cell ID", data.radio.cell.map(FieldFormat.hex), mono: true)
+                    verticalRule
+                    specCell("PCI", data.radio.pci, mono: true)
+                    verticalRule
+                    specCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
+                    verticalRule
+                    specCell(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power), mono: true)
+                    verticalRule
+                    specCell(L10n.t("载波聚合", "Carrier"), caLabel, mono: false)
+                }
+                .fixedSize(horizontal: false, vertical: true)
 
-            LiquidSeparator()
+                LiquidSeparator()
 
-            // Row C: 6 equal aligned QoS / PHY cells
-            HStack(spacing: 0) {
-                specCell("CQI", data.radio.cqi, mono: true)
-                verticalRule
-                specCell("QCI", data.radio.qci, mono: true)
-                verticalRule
-                specCell(L10n.t("上行签约", "UL AMBR"), RadioFormatting.formatAmbr(data.radio.ulAmbrKbps), mono: false)
-                verticalRule
-                specCell(L10n.t("下行签约", "DL AMBR"), RadioFormatting.formatAmbr(data.radio.dlAmbrKbps), mono: false)
-                verticalRule
-                specCell("SCS", normalizedRF(data.radio.scs), mono: true)
-                verticalRule
-                specCell("MIMO", normalizedRF(data.radio.mimo), mono: true)
+                // Row C: 6 equal aligned QoS / PHY cells
+                HStack(spacing: 0) {
+                    specCell("CQI", data.radio.cqi, mono: true)
+                    verticalRule
+                    specCell("QCI", data.radio.qci, mono: true)
+                    verticalRule
+                    specCell(L10n.t("上行签约", "UL AMBR"), RadioFormatting.formatAmbr(data.radio.ulAmbrKbps), mono: false)
+                    verticalRule
+                    specCell(L10n.t("下行签约", "DL AMBR"), RadioFormatting.formatAmbr(data.radio.dlAmbrKbps), mono: false)
+                    verticalRule
+                    specCell("SCS", normalizedRF(data.radio.scs), mono: true)
+                    verticalRule
+                    specCell("MIMO", normalizedRF(data.radio.mimo), mono: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -520,11 +629,11 @@ public struct DesktopOverviewView: View {
             } else {
                 // Table header
                 HStack(spacing: 6) {
-                    Text(L10n.t("状态", "Role")).frame(width: 50, alignment: .leading)
-                    Text(L10n.t("频段", "Band")).frame(width: 60, alignment: .leading)
+                    Text(L10n.t("状态", "Role")).frame(width: 64, alignment: .leading)
+                    Text(L10n.t("频段", "Band")).frame(width: 56, alignment: .leading)
                     Text("PCI / ARFCN").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("RSRP").frame(width: 54, alignment: .trailing)
-                    Text("SINR").frame(width: 38, alignment: .trailing)
+                    Text("RSRP").frame(width: 62, alignment: .trailing)
+                    Text("SINR").frame(width: 44, alignment: .trailing)
                 }
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(LiquidTokens.inkTertiary)
@@ -542,12 +651,13 @@ public struct DesktopOverviewView: View {
                                 .foregroundStyle(cell.state == .serving ? LiquidTokens.ink : LiquidTokens.inkSecondary)
                                 .lineLimit(1)
                         }
-                        .frame(width: 50, alignment: .leading)
+                        .frame(width: 64, alignment: .leading)
 
                         Text("\(cell.tech.title) \(RadioFormatting.uppercaseBand(cell.band, tech: cell.tech))")
                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(LiquidTokens.ink)
-                            .frame(width: 60, alignment: .leading)
+                            .lineLimit(1)
+                            .frame(width: 56, alignment: .leading)
 
                         Text("\(cell.pci) · \(cell.channel ?? "—")")
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -558,12 +668,14 @@ public struct DesktopOverviewView: View {
                         Text(FieldFormat.dbm(cell.rsrp) ?? "—")
                             .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(SignalQuality.rsrp(MetricFormatter.number(cell.rsrp)).tint)
-                            .frame(width: 54, alignment: .trailing)
+                            .lineLimit(1)
+                            .frame(width: 62, alignment: .trailing)
 
                         Text(FieldFormat.db(cell.sinr) ?? "—")
                             .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(LiquidTokens.ink)
-                            .frame(width: 38, alignment: .trailing)
+                            .lineLimit(1)
+                            .frame(width: 44, alignment: .trailing)
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)
@@ -610,9 +722,9 @@ public struct DesktopOverviewView: View {
             } else {
                 HStack(spacing: 6) {
                     Text(L10n.t("设备名称", "Device")).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("IP").frame(width: 96, alignment: .leading)
-                    Text(L10n.t("接入", "Link")).frame(width: 48, alignment: .center)
-                    Text(L10n.t("在线", "Online")).frame(width: 44, alignment: .trailing)
+                    Text("IP").frame(width: 108, alignment: .leading)
+                    Text(L10n.t("接入", "Link")).frame(width: 54, alignment: .center)
+                    Text(L10n.t("在线", "Online")).frame(width: 48, alignment: .trailing)
                 }
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(LiquidTokens.inkTertiary)
@@ -631,6 +743,7 @@ public struct DesktopOverviewView: View {
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(LiquidTokens.ink)
                                 .lineLimit(1)
+                                .layoutPriority(1)
                             if isPinned {
                                 LiquidBadge(L10n.t("固定", "Static"), tone: .neutral, compact: true)
                             }
@@ -641,17 +754,19 @@ public struct DesktopOverviewView: View {
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(LiquidTokens.inkSecondary)
                             .lineLimit(1)
-                            .frame(width: 96, alignment: .leading)
+                            .frame(width: 108, alignment: .leading)
 
                         Text(DeviceRow.accessTitle(for: device.access))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(LiquidTokens.inkSecondary)
-                            .frame(width: 48, alignment: .center)
+                            .lineLimit(1)
+                            .frame(width: 54, alignment: .center)
 
                         Text(DeviceRow.onlineText(device.onlineSeconds) ?? "—")
                             .font(.system(size: 10, weight: .medium).monospacedDigit())
                             .foregroundStyle(LiquidTokens.inkTertiary)
-                            .frame(width: 44, alignment: .trailing)
+                            .lineLimit(1)
+                            .frame(width: 48, alignment: .trailing)
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)

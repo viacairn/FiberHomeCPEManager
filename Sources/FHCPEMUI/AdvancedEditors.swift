@@ -574,6 +574,7 @@ struct WiFiRow: View {
                         .buttonStyle(LiquidButtonStyle(.ghost, size: .xs, pill: true))
                         .disabled(busy)
                 }
+                .onExitCommand { editing = false }
             }
         }
         .padding(.horizontal, 8)
@@ -636,13 +637,13 @@ struct DDNSRow: View {
                     Text(entry.hostname)
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(entry.enabled ? LiquidTokens.ink : LiquidTokens.inkSecondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     LiquidBadge(entry.provider, tone: .neutral, compact: true)
                 }
                 Text("\(entry.wan.title) · \(entry.username)")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(LiquidTokens.inkTertiary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Toggle("", isOn: Binding(get: { entry.enabled }, set: { onToggle($0) }))
@@ -697,13 +698,13 @@ struct PortMappingRow: View {
                     Text(":\(externalRange) → \(entry.localIP):\(internalRange)")
                         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(entry.enabled ? LiquidTokens.ink : LiquidTokens.inkSecondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     LiquidBadge(entry.proto.title, tone: .signal, compact: true)
                 }
                 Text(entry.wan.title)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(LiquidTokens.inkTertiary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Toggle("", isOn: Binding(get: { entry.enabled }, set: { onToggle($0) }))
