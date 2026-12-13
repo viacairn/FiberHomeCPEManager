@@ -520,15 +520,51 @@ public enum LiquidTokens {
         })
     }
 
-    /// Preview swatch colors for a given preset (regardless of which preset is currently active).
-    public static func swatchColors(for preset: AppThemePreset, custom: CustomThemeColors = LiquidTokens.customColors) -> (canvas: Color, pastel: Color, solid: Color, analog: Color) {
+    public struct PresetSwatchColors: Sendable {
+        public let canvas: Color
+        public let card: Color
+        public let pastel: Color
+        public let solid: Color
+        public let analog: Color
+        public let ink: Color
+    }
+
+    private static let cachedBuiltInSwatches: [AppThemePreset: PresetSwatchColors] = {
+        var map: [AppThemePreset: PresetSwatchColors] = [:]
+        for preset in AppThemePreset.builtInCases {
+            let pal = LiquidThemePalette.palette(for: preset)
+            map[preset] = PresetSwatchColors(
+                canvas: dynamic(light: hex(pal.light.canvas), dark: hex(pal.dark.canvas)),
+                card: dynamic(light: hex(pal.light.card), dark: hex(pal.dark.card)),
+                pastel: dynamic(light: hex(pal.light.signalFill), dark: hex(pal.dark.signalFill)),
+                solid: dynamic(light: hex(pal.light.signal), dark: hex(pal.dark.signal)),
+                analog: dynamic(light: hex(pal.light.wavelength), dark: hex(pal.dark.wavelength)),
+                ink: dynamic(light: hex(pal.light.ink), dark: hex(pal.dark.ink))
+            )
+        }
+        return map
+    }()
+
+    /// Cached preview swatch colors for a given preset (zero per-frame allocations for built-in presets).
+    public static func presetSwatches(for preset: AppThemePreset, custom: CustomThemeColors = LiquidTokens.customColors) -> PresetSwatchColors {
+        if preset != .custom, let cached = cachedBuiltInSwatches[preset] {
+            return cached
+        }
         let pal = LiquidThemePalette.palette(for: preset, custom: custom)
-        return (
+        return PresetSwatchColors(
             canvas: dynamic(light: hex(pal.light.canvas), dark: hex(pal.dark.canvas)),
+            card: dynamic(light: hex(pal.light.card), dark: hex(pal.dark.card)),
             pastel: dynamic(light: hex(pal.light.signalFill), dark: hex(pal.dark.signalFill)),
             solid: dynamic(light: hex(pal.light.signal), dark: hex(pal.dark.signal)),
-            analog: dynamic(light: hex(pal.light.wavelength), dark: hex(pal.dark.wavelength))
+            analog: dynamic(light: hex(pal.light.wavelength), dark: hex(pal.dark.wavelength)),
+            ink: dynamic(light: hex(pal.light.ink), dark: hex(pal.dark.ink))
         )
+    }
+
+    /// Preview swatch colors for a given preset (regardless of which preset is currently active).
+    public static func swatchColors(for preset: AppThemePreset, custom: CustomThemeColors = LiquidTokens.customColors) -> (canvas: Color, pastel: Color, solid: Color, analog: Color) {
+        let s = presetSwatches(for: preset, custom: custom)
+        return (canvas: s.canvas, pastel: s.pastel, solid: s.solid, analog: s.analog)
     }
 
     // MARK: 90% Tinted Neutrals — Atmospheric Canvas & Surfaces

@@ -215,15 +215,17 @@ public struct LiquidSegmentedControl<ID: Hashable>: View {
     public let items: [Item]
     @Binding public var selection: ID
     public var height: CGFloat
+    public var animated: Bool
 
     @Environment(\.isEnabled) private var enabled
     @Environment(\.fhcpemGlassEnabled) private var glassEnabled
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    public init(items: [Item], selection: Binding<ID>, height: CGFloat = 28) {
+    public init(items: [Item], selection: Binding<ID>, height: CGFloat = 28, animated: Bool = true) {
         self.items = items
         self._selection = selection
         self.height = height
+        self.animated = animated
     }
 
     public var body: some View {
@@ -232,8 +234,12 @@ public struct LiquidSegmentedControl<ID: Hashable>: View {
             ForEach(items) { item in
                 let selected = item.id == selection
                 Button {
-                    guard enabled else { return }
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                    guard enabled, item.id != selection else { return }
+                    if animated {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            selection = item.id
+                        }
+                    } else {
                         selection = item.id
                     }
                 } label: {
@@ -482,7 +488,8 @@ public struct LanguageSwitcher: View {
                     prefs.language = next
                 }
             ),
-            height: compact ? 26 : 30
+            height: compact ? 26 : 30,
+            animated: false
         )
         .onReceive(NotificationCenter.default.publisher(for: .appLanguageDidChange).receive(on: RunLoop.main)) { _ in
             selected = L10n.overrideLanguage ?? L10n.current

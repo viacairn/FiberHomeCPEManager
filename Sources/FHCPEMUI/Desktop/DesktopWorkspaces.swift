@@ -120,67 +120,149 @@ public struct DesktopCellularView: View {
         let carriers = data.isLive ? (data.snapshot?.carriers ?? []) : []
         let primary = carriers.first { $0.role == .primary }
         let secondaries = carriers.filter { $0.role == .secondary && $0.isPresent }
+        let caLabel = data.isLive
+            ? (data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC"))
+            : "—"
 
         return LiquidCard(padding: 0, spacing: 0) {
-            // Top strip: 4 equal RF signal meters
+            // Top strip: 4 calibrated RF signal gauges with quality labels
             HStack(spacing: 0) {
                 compactRFCell("RSRP", FieldFormat.dbm(data.radio.rsrp),
                               fraction: SignalQuality.rsrpFraction(rsrpNum),
-                              tint: SignalQuality.rsrp(rsrpNum).tint)
-                Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
+                              quality: SignalQuality.rsrp(rsrpNum))
+                rfVerticalRule
                 compactRFCell("RSRQ", FieldFormat.db(data.radio.rsrq),
                               fraction: SignalQuality.rsrqFraction(rsrqNum),
-                              tint: SignalQuality.rsrq(rsrqNum).tint)
-                Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
+                              quality: SignalQuality.rsrq(rsrqNum))
+                rfVerticalRule
                 compactRFCell("SINR", FieldFormat.db(data.radio.sinr),
                               fraction: SignalQuality.sinrFraction(sinrNum),
-                              tint: SignalQuality.sinr(sinrNum).tint)
-                Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
+                              quality: SignalQuality.sinr(sinrNum))
+                rfVerticalRule
                 compactRFCell("RSSI", FieldFormat.dbm(data.radio.rssi),
                               fraction: SignalQuality.rssiFraction(rssiNum),
-                              tint: SignalQuality.rssi(rssiNum).tint)
+                              quality: SignalQuality.rssi(rssiNum))
             }
             .fixedSize(horizontal: false, vertical: true)
 
             LiquidSeparator()
 
-            // Bottom strip: Carrier aggregation + TX Power / SCS / MIMO
+            // Carrier Aggregation & Serving Carrier Ribbon
+            carrierSummaryStrip(primary: primary, secondaries: secondaries)
+
+            LiquidSeparator()
+
+            // Full 12-item 3GPP RF Engineering Parameter Matrix (6×2 wide, 3×4 compact)
             if compact {
-                VStack(spacing: 0) {
-                    carrierSummaryStrip(primary: primary, secondaries: secondaries)
-                    LiquidSeparator()
-                    HStack(spacing: 0) {
-                        inlineRFSpec(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power))
-                            .frame(maxWidth: .infinity)
-                        Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
-                        inlineRFSpec("SCS", normalizedRF(data.radio.scs))
-                            .frame(maxWidth: .infinity)
-                        Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
-                        inlineRFSpec("MIMO", normalizedRF(data.radio.mimo))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 0) {
+                    rfMatrixCell("TAC", data.radio.tac, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(data.isNR ? "NCI" : "Cell ID", data.radio.cell.map(FieldFormat.hex), mono: true)
+                    rfVerticalRule
+                    rfMatrixCell("PCI", data.radio.pci, mono: true)
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                LiquidSeparator()
+                HStack(spacing: 0) {
+                    rfMatrixCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power), mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(L10n.t("载波聚合", "Carrier"), caLabel, mono: false)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                LiquidSeparator()
+                HStack(spacing: 0) {
+                    rfMatrixCell("CQI", data.radio.cqi, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell("QCI", data.radio.qci, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(L10n.t("上行签约", "UL AMBR"), RadioFormatting.formatAmbr(data.radio.ulAmbrKbps), mono: false)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                LiquidSeparator()
+                HStack(spacing: 0) {
+                    rfMatrixCell(L10n.t("下行签约", "DL AMBR"), RadioFormatting.formatAmbr(data.radio.dlAmbrKbps), mono: false)
+                    rfVerticalRule
+                    rfMatrixCell("SCS", normalizedRF(data.radio.scs), mono: true)
+                    rfVerticalRule
+                    rfMatrixCell("MIMO", normalizedRF(data.radio.mimo), mono: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 HStack(spacing: 0) {
-                    carrierSummaryStrip(primary: primary, secondaries: secondaries)
-                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
-                    inlineRFSpec(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power))
-                        .frame(width: 136)
-                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
-                    inlineRFSpec("SCS", normalizedRF(data.radio.scs))
-                        .frame(width: 78)
-                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
-                    inlineRFSpec("MIMO", normalizedRF(data.radio.mimo))
-                        .frame(width: 82)
+                    rfMatrixCell("TAC", data.radio.tac, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(data.isNR ? "NCI" : "Cell ID", data.radio.cell.map(FieldFormat.hex), mono: true)
+                    rfVerticalRule
+                    rfMatrixCell("PCI", data.radio.pci, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power), mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(L10n.t("载波聚合", "Carrier"), caLabel, mono: false)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+
+                LiquidSeparator()
+
+                HStack(spacing: 0) {
+                    rfMatrixCell("CQI", data.radio.cqi, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell("QCI", data.radio.qci, mono: true)
+                    rfVerticalRule
+                    rfMatrixCell(L10n.t("上行签约", "UL AMBR"), RadioFormatting.formatAmbr(data.radio.ulAmbrKbps), mono: false)
+                    rfVerticalRule
+                    rfMatrixCell(L10n.t("下行签约", "DL AMBR"), RadioFormatting.formatAmbr(data.radio.dlAmbrKbps), mono: false)
+                    rfVerticalRule
+                    rfMatrixCell("SCS", normalizedRF(data.radio.scs), mono: true)
+                    rfVerticalRule
+                    rfMatrixCell("MIMO", normalizedRF(data.radio.mimo), mono: true)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
+    private var rfVerticalRule: some View {
+        Rectangle().fill(LiquidTokens.border).frame(width: 0.75)
+    }
+
+    private func rfQualityLabel(level: Int, hasValue: Bool) -> String {
+        guard hasValue else { return "—" }
+        switch level {
+        case 5: return L10n.t("极佳", "Excellent")
+        case 4: return L10n.t("良好", "Good")
+        case 3: return L10n.t("中等", "Fair")
+        case 2: return L10n.t("偏弱", "Weak")
+        default: return L10n.t("较差", "Poor")
+        }
+    }
+
+    private func rfMatrixCell(_ label: String, _ value: String?, mono: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2.5) {
+            Text(label)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(LiquidTokens.inkTertiary)
+                .lineLimit(1)
+            Text(value ?? "—")
+                .font(mono && value != nil
+                      ? .system(size: 11.5, weight: .semibold, design: .monospaced)
+                      : .system(size: 11.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .textSelection(.enabled)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func carrierSummaryStrip(primary: CarrierComponent?, secondaries: [CarrierComponent]) -> some View {
-        HStack(spacing: 8) {
+        let plmn = data.radio.plmn ?? data.snapshot?.plmn
+        return HStack(spacing: 8) {
             LiquidBadge(
                 data.isLive ? (data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC")) : "—",
                 tone: secondaries.isEmpty ? .neutral : .signal,
@@ -194,26 +276,24 @@ public struct DesktopCellularView: View {
                     .foregroundStyle(LiquidTokens.inkTertiary)
             }
             Spacer(minLength: 4)
+            if data.isLive, let plmn, !plmn.isEmpty, plmn != "—" {
+                HStack(spacing: 5) {
+                    Text(CarrierMapper.displayName(for: plmn))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.inkSecondary)
+                    Text("PLMN \(plmn)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
+                    if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
+                        LiquidBadge("\(data.network) \(mode)", tone: .signal, compact: true)
+                    }
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .background(LiquidTokens.well.opacity(0.32))
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func inlineRFSpec(_ label: String, _ value: String?) -> some View {
-        HStack(spacing: 5) {
-            Text(label)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(LiquidTokens.inkTertiary)
-                .lineLimit(1)
-            Spacer(minLength: 2)
-            Text(value ?? "—")
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
     }
 
     @ViewBuilder private func carrierInlineSummary(primary: CarrierComponent?, secondaries: [CarrierComponent]) -> some View {
@@ -241,19 +321,23 @@ public struct DesktopCellularView: View {
         }
     }
 
-    private func compactRFCell(_ label: String, _ value: String?, fraction: Double, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
+    private func compactRFCell(_ label: String, _ value: String?, fraction: Double, quality: (level: Int, tint: Color)) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(label)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(LiquidTokens.inkTertiary)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(LiquidTokens.inkSecondary)
                 Spacer()
-                Text(value ?? "—")
-                    .font(.system(size: 13.5, weight: .bold).monospacedDigit())
-                    .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
-                    .lineLimit(1)
+                Text(rfQualityLabel(level: quality.level, hasValue: value != nil))
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : quality.tint)
             }
-            RFGaugeMeter(fraction: value == nil ? 0 : fraction, tint: tint, height: 3.5)
+            Text(value ?? "—")
+                .font(.system(size: 15.5, weight: .bold).monospacedDigit())
+                .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            RFGaugeMeter(fraction: value == nil ? 0 : fraction, tint: quality.tint, height: 4)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -1578,6 +1662,30 @@ public struct DesktopRouterNetworkView: View {
                 .buttonStyle(LiquidButtonStyle(.destructiveGlass, size: .xs, pill: true))
                 .disabled(busy || model.rebooting || settings == nil)
             }
+            // Live hardware telemetry strip (Firmware / Uptime / Module Temp)
+            HStack(spacing: 0) {
+                hardwareTelemetryPill(
+                    L10n.t("固件版本", "Firmware"),
+                    model.data.isLive ? (model.data.snapshot?.firmware ?? "—") : "—",
+                    mono: true
+                )
+                Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 22)
+                hardwareTelemetryPill(
+                    L10n.t("运行时间", "Uptime"),
+                    model.data.uptimeText ?? "—",
+                    mono: false
+                )
+                Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 22)
+                hardwareTelemetryPill(
+                    L10n.t("模组温度", "Temp"),
+                    model.data.snapshot?.temperature.map { "\($0) °C" } ?? "—",
+                    mono: true
+                )
+            }
+            .padding(.vertical, 6)
+            .background(LiquidTokens.well.opacity(0.45), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+
             LiquidSeparator()
             HStack {
                 Image(systemName: "lightbulb.fill")
@@ -1657,6 +1765,23 @@ public struct DesktopRouterNetworkView: View {
                 }
             }
         }
+    }
+
+    private func hardwareTelemetryPill(_ label: String, _ value: String, mono: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(LiquidTokens.inkTertiary)
+                .lineLimit(1)
+            Text(value)
+                .font(mono ? .system(size: 11, weight: .semibold, design: .monospaced)
+                           : .system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(value == "—" ? LiquidTokens.inkTertiary : LiquidTokens.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var ddnsColumn: some View {
@@ -2029,10 +2154,10 @@ public struct DesktopSMSView: View {
     }
 }
 
-// MARK: - 5. Tightly Fitted macOS Settings & About Sheet (⌘,)
+// MARK: - 5. Fixed-Frame Tabbed macOS Settings Sheet (⌘,)
 
 public struct DesktopSettingsSheet: View {
-    public enum Route: Equatable, Sendable {
+    public enum Route: String, Hashable, Equatable, Sendable {
         case main
         case theme
         case manual
@@ -2046,9 +2171,14 @@ public struct DesktopSettingsSheet: View {
         }
     }
 
+    public static let sheetWidth: CGFloat = 680
+    public static let sheetHeight: CGFloat = 512
+
     @Bindable public var model: ShellModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.fhcpemLanguage) private var fhcpemLanguage
+    @Environment(\.fhcpemTheme) private var fhcpemTheme
     @AppStorage("desktopAppearance") private var appearance = DesktopAppearance.system
     @State private var route: Route
     @State private var manualTab: ManualModeTab = .light
@@ -2079,27 +2209,39 @@ public struct DesktopSettingsSheet: View {
     }
 
     public var body: some View {
+        let _ = (fhcpemLanguage, fhcpemTheme)
         VStack(spacing: 0) {
-            sheetHeader
+            staticHeader
             LiquidSeparator()
 
             Group {
                 switch route {
                 case .main:
-                    mainSettingsContent
+                    generalTabContent
                 case .theme:
-                    themeSelectionContent
+                    appearanceTabContent
                 case .manual:
-                    manualColorStudioContent
+                    colorStudioTabContent
                 }
             }
             .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transaction { $0.animation = nil }
         }
-        .frame(width: 680)
+        .frame(
+            minWidth: Self.sheetWidth, idealWidth: Self.sheetWidth, maxWidth: Self.sheetWidth,
+            minHeight: Self.sheetHeight, idealHeight: Self.sheetHeight, maxHeight: Self.sheetHeight
+        )
+        .fixedSize()
         .background(LiquidTokens.canvasOpaque)
         .appNoticeOverlay(top: 12)
         .onAppear {
             manualTab = colorScheme == .dark ? .dark : .light
+            DispatchQueue.main.async {
+                NSApp.keyWindow?.makeFirstResponder(nil)
+            }
+        }
+        .onChange(of: route) { _, _ in
             DispatchQueue.main.async {
                 NSApp.keyWindow?.makeFirstResponder(nil)
             }
@@ -2109,135 +2251,120 @@ public struct DesktopSettingsSheet: View {
         }
     }
 
-    // MARK: - Sheet Navigation Header (Level 1 / 2 / 3)
+    // MARK: - Static 52pt Tabbed Header (Zero Resizing, Zero Back-Button Jump)
 
-    private var sheetHeader: some View {
-        HStack(spacing: 8) {
-            if route != .main {
-                Button {
-                    withAnimation(Theme.snap) {
-                        route = route == .manual ? .theme : .main
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 10.5, weight: .bold))
-                        Text(route == .manual ? L10n.t("外观与主题", "Theme") : L10n.t("设置", "Settings"))
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
+    private var staticHeader: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 7) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(LiquidTokens.signalFill)
+                        .frame(width: 24, height: 24)
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.signalInk)
                 }
-                .buttonStyle(LiquidButtonStyle(.glass, size: .xs, pill: true))
+                Text(L10n.t("设置", "Settings"))
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(LiquidTokens.ink)
+                    .lineLimit(1)
             }
+            .frame(width: 120, alignment: .leading)
 
-            Text(headerTitle)
-                .font(.system(size: 14.5, weight: .bold))
-                .foregroundStyle(LiquidTokens.ink)
+            Spacer(minLength: 0)
 
-            Spacer()
+            LiquidSegmentedControl(
+                items: [
+                    .init(id: Route.main, title: L10n.t("通用", "General"), symbol: "slider.horizontal.3"),
+                    .init(id: Route.theme, title: L10n.t("外观", "Appearance"), symbol: "paintpalette"),
+                    .init(id: Route.manual, title: L10n.t("调色", "Studio"), symbol: "eyedropper")
+                ],
+                selection: $route,
+                height: 30,
+                animated: false
+            )
+            .frame(width: 312)
 
-            Button(L10n.t("完成", "Done")) {
-                model.desktopSettingsPresented = false
-                dismiss()
+            Spacer(minLength: 0)
+
+            HStack {
+                Spacer(minLength: 0)
+                Button(L10n.t("完成", "Done")) {
+                    model.desktopSettingsPresented = false
+                    dismiss()
+                }
+                .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
+                .keyboardShortcut(.cancelAction)
             }
-            .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
-            .keyboardShortcut(.cancelAction)
+            .frame(width: 120, alignment: .trailing)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .frame(height: 52)
+        .background(LiquidTokens.glassChrome)
     }
 
-    private var headerTitle: String {
-        switch route {
-        case .main: L10n.t("设置与关于", "Settings & About")
-        case .theme: L10n.t("外观与主题", "Appearance & Theme")
-        case .manual: L10n.t("手动调色模式", "Manual Color Studio")
-        }
-    }
+    // MARK: - Tab 1: General & Session
 
-    // MARK: - Level 1: 3 Independent Vertical Sections (About, Interface & Theme, Session & Credentials)
-
-    private var mainSettingsContent: some View {
+    private var generalTabContent: some View {
         VStack(spacing: 10) {
-            aboutCard
-            interfaceAndThemeCard
-            sessionAndCredentialsCard
+            aboutHeroCard
+            preferencesCard
+            SettingsSessionCard(model: model) {
+                model.desktopSettingsPresented = false
+                dismiss()
+                model.reloginAction()
+            }
+            shortcutsFooterStrip
         }
     }
 
-    private var aboutCard: some View {
+    private var aboutHeroCard: some View {
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1"
-        return LiquidCard(padding: 14, spacing: 0) {
-            HStack(spacing: 14) {
-                AppBrandLogo(size: 46)
-                VStack(alignment: .leading, spacing: 5) {
+        return LiquidCard(padding: 13, spacing: 0) {
+            HStack(spacing: 13) {
+                AppBrandLogo(size: 44)
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
                         Text("FiberHome CPE Manager")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(LiquidTokens.ink)
                         LiquidBadge("v\(version)", tone: .signal, compact: true)
                     }
-                    Text(L10n.t("纯本地局域网通信，无任何云端遥测。路由器凭据仅在勾选时安全存入本机 macOS 钥匙串。",
-                                "Pure local LAN communication with zero telemetry. Router credentials stay safely in macOS Keychain."))
+                    Text(L10n.t("纯本地局域网直连管理，无云端遥测；凭据仅按需加密保存在 macOS 钥匙串。",
+                                "Direct local LAN management with zero telemetry. Credentials stay in macOS Keychain."))
                         .font(.system(size: 11))
                         .foregroundStyle(LiquidTokens.inkSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2)
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+                HStack(spacing: 4.5) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.jadeInk)
+                    Text(L10n.t("纯本地", "Local Only"))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.inkSecondary)
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(LiquidTokens.well.opacity(0.65), in: Capsule())
+                .overlay(Capsule().strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+                .fixedSize()
             }
         }
     }
 
-    private var interfaceAndThemeCard: some View {
-        let swatches = LiquidTokens.swatchColors(for: model.themePreset, custom: model.customThemeColors)
-        return LiquidCard(padding: 14, spacing: 11) {
-            PanelHeading(L10n.t("界面与主题", "Interface & Theme"))
+    private var preferencesCard: some View {
+        let swatches = LiquidTokens.presetSwatches(for: model.themePreset, custom: model.customThemeColors)
+        return LiquidCard(padding: 13, spacing: 10) {
+            PanelHeading(L10n.t("界面与偏好", "Interface & Preferences"))
 
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(L10n.t("主题配色", "Theme Palette"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(LiquidTokens.ink)
-                        LiquidBadge(model.themePreset.title, tone: .signal, compact: true)
-                    }
-                    HStack(spacing: 8) {
-                        HStack(spacing: -3) {
-                            swatchDot(swatches.canvas)
-                            swatchDot(swatches.pastel)
-                            swatchDot(swatches.solid)
-                            swatchDot(swatches.analog)
-                        }
-                        Text(model.themePreset.subtitle)
-                            .font(Theme.footnote)
-                            .foregroundStyle(LiquidTokens.inkSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                Button {
-                    withAnimation(Theme.snap) { route = .theme }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "paintpalette.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(L10n.t("主题与手动调色", "Themes & Studio"))
-                            .font(.system(size: 11.5, weight: .semibold))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(LiquidTokens.inkTertiary)
-                    }
-                }
-                .buttonStyle(LiquidButtonStyle(.glass, size: .sm, pill: true))
-            }
-
-            LiquidSeparator()
-
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2.5) {
                     Text(L10n.t("明暗外观", "Appearance"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(LiquidTokens.ink)
-                    Text(L10n.t("选择跟随系统，或固定浅色 / 深色界面。",
+                    Text(L10n.t("跟随 macOS 系统外观，或固定浅色 / 深色模式。",
                                 "Follow macOS appearance or pin Light / Dark mode."))
                         .font(Theme.footnote)
                         .foregroundStyle(LiquidTokens.inkSecondary)
@@ -2253,82 +2380,107 @@ public struct DesktopSettingsSheet: View {
                             next.apply()
                         }
                     ),
-                    height: 26
+                    height: 26,
+                    animated: false
                 )
-                .frame(width: 214)
+                .frame(width: 224)
             }
 
             LiquidSeparator()
 
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2.5) {
                     Text(L10n.t("界面语言", "Display Language"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(LiquidTokens.ink)
-                    Text(L10n.t("切换语言后桌面窗口与小组件将即时生效。",
-                                "Applies immediately across the desktop window and widgets."))
+                    Text(L10n.t("切换语言后桌面窗口与小组件立即生效。",
+                                "Updates immediately across the desktop window and widgets."))
                         .font(Theme.footnote)
                         .foregroundStyle(LiquidTokens.inkSecondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 LanguageSwitcher(compact: true)
-                    .frame(width: 214)
-            }
-        }
-    }
-
-    private var sessionAndCredentialsCard: some View {
-        LiquidCard(padding: 14, spacing: 10) {
-            HStack(spacing: 8) {
-                PanelHeading(L10n.t("会话与凭据管理", "Session & Credentials"))
-                Spacer()
-                HStack(spacing: 5) {
-                    StatusDot(model.data.isLive ? .positive : (model.data.connected ? .warning : .negative), size: 5.5)
-                    Text(model.data.statusText)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(model.data.isLive ? LiquidTokens.inkSecondary : LiquidTokens.inkTertiary)
-                }
+                    .frame(width: 224)
             }
 
             LiquidSeparator()
 
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.t("路由器管理地址", "Router Gateway"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(LiquidTokens.inkTertiary)
-                    Text(model.lanAddress.isEmpty ? model.draftAddress : model.lanAddress)
-                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(LiquidTokens.ink)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(L10n.t("当前主题配色", "Active Theme"))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(LiquidTokens.ink)
+                        LiquidBadge(model.themePreset.title, tone: .signal, compact: true)
+                    }
+                    HStack(spacing: 7) {
+                        HStack(spacing: -3) {
+                            swatchDot(swatches.canvas)
+                            swatchDot(swatches.pastel)
+                            swatchDot(swatches.solid)
+                            swatchDot(swatches.analog)
+                        }
+                        Text(model.themePreset.subtitle)
+                            .font(Theme.footnote)
+                            .foregroundStyle(LiquidTokens.inkSecondary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 8)
-                HStack(spacing: 8) {
-                    Button {
-                        model.desktopSettingsPresented = false
-                        dismiss()
-                        model.reloginAction()
-                    } label: {
-                        Label(L10n.t("重新登录", "Sign In"), systemImage: "person.badge.key")
+                Button {
+                    route = .theme
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(L10n.t("选择主题", "Choose Theme"))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(LiquidTokens.inkTertiary)
                     }
-                    .buttonStyle(LiquidButtonStyle(.glass, size: .sm, pill: true))
-                    .disabled(model.busy)
-
-                    Button(action: model.forgetCredentialAction) {
-                        Label(L10n.t("清除已保存密码", "Forget Key"), systemImage: "key.slash")
-                    }
-                    .buttonStyle(LiquidButtonStyle(.destructiveGlass, size: .sm, pill: true))
-                    .disabled(!model.isRememberingCredential || model.busy)
                 }
+                .buttonStyle(LiquidButtonStyle(.secondary, size: .sm, pill: true))
             }
         }
     }
 
-    // MARK: - Level 2: Dedicated Theme Selection Page (4 Presets + Manual Studio Entry)
+    private var shortcutsFooterStrip: some View {
+        HStack(spacing: 12) {
+            shortcutPill("⌘1–5", L10n.t("切换页面", "Switch Tabs"))
+            shortcutPill("⌘R", L10n.t("刷新遥测", "Refresh"))
+            shortcutPill("⌘⌃S", L10n.t("切换侧边栏", "Sidebar"))
+            shortcutPill("⌘,", L10n.t("设置", "Settings"))
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(LiquidTokens.well.opacity(0.45), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+    }
 
-    private var themeSelectionContent: some View {
-        VStack(spacing: 10) {
-            // 2×2 symmetrical grid of 4 built-in presets
+    private func shortcutPill(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 5) {
+            Text(key)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(LiquidTokens.ink)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 2)
+                .background(LiquidTokens.card, in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 4.5, style: .continuous).strokeBorder(LiquidTokens.border, lineWidth: 0.65))
+            Text(label)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(LiquidTokens.inkSecondary)
+                .lineLimit(1)
+        }
+    }
+
+    // MARK: - Tab 2: Appearance & Theme Presets
+
+    private var appearanceTabContent: some View {
+        let customSwatches = LiquidTokens.presetSwatches(for: .custom, custom: model.customThemeColors)
+        let isCustom = model.themePreset == .custom
+
+        return VStack(spacing: 10) {
+            // 2×2 symmetrical gallery with miniature desktop window previews
             HStack(alignment: .top, spacing: 10) {
                 themePresetTile(.chatGPTGlass)
                 themePresetTile(.mistBlue)
@@ -2341,30 +2493,28 @@ public struct DesktopSettingsSheet: View {
             }
             .fixedSize(horizontal: false, vertical: true)
 
-            // Dedicated drill-in row to Level 3: Manual Color Studio
-            let customSwatches = LiquidTokens.swatchColors(for: .custom, custom: model.customThemeColors)
-            let isCustom = model.themePreset == .custom
-            LiquidCard(padding: 13, spacing: 8) {
-                HStack(spacing: 10) {
+            // Custom Color Studio entry banner
+            LiquidCard(padding: 13, spacing: 0) {
+                HStack(spacing: 11) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(isCustom ? LiquidTokens.signalFill : LiquidTokens.well)
-                            .frame(width: 34, height: 34)
-                        Image(systemName: "slider.horizontal.3")
+                            .frame(width: 36, height: 36)
+                        Image(systemName: "eyedropper.halffull")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(isCustom ? LiquidTokens.signalInk : LiquidTokens.inkSecondary)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 2.5) {
                         HStack(spacing: 6) {
-                            Text(L10n.t("手动调色模式", "Manual Color Studio"))
+                            Text(L10n.t("手动调色工作室", "Manual Color Studio"))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(LiquidTokens.ink)
                             if isCustom {
                                 LiquidBadge(L10n.t("使用中", "Active"), tone: .signal, compact: true)
                             }
                         }
-                        Text(L10n.t("分别自定义浅色与深色模式下的全部 14 项界面色彩。",
-                                    "Fine-tune all 14 Light & Dark UI color tokens with live preview."))
+                        Text(L10n.t("独立精调浅色与深色模式下的全部 14 项色彩令牌，支持 WCAG 对比度实时校验。",
+                                    "Fine-tune all 14 Light & Dark UI color tokens with live WCAG contrast checks."))
                             .font(Theme.footnote)
                             .foregroundStyle(LiquidTokens.inkSecondary)
                             .lineLimit(1)
@@ -2377,12 +2527,12 @@ public struct DesktopSettingsSheet: View {
                         swatchDot(customSwatches.analog)
                     }
                     Button {
-                        withAnimation(Theme.snap) { route = .manual }
+                        route = .manual
                     } label: {
                         HStack(spacing: 4) {
-                            Text(L10n.t("自定义色彩", "Customize"))
+                            Text(L10n.t("打开调色板", "Open Studio"))
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 9.5, weight: .bold))
+                                .font(.system(size: 9, weight: .bold))
                         }
                     }
                     .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
@@ -2393,22 +2543,35 @@ public struct DesktopSettingsSheet: View {
 
     private func themePresetTile(_ preset: AppThemePreset) -> some View {
         let selected = model.themePreset == preset
-        let swatches = LiquidTokens.swatchColors(for: preset)
+        let swatches = LiquidTokens.presetSwatches(for: preset)
         let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.card, style: .continuous)
 
         return Button {
+            guard model.themePreset != preset else { return }
             model.themePreset = preset
             model.setThemePreset(preset)
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    HStack(spacing: -3) {
-                        swatchDot(swatches.canvas, size: 15)
-                        swatchDot(swatches.pastel, size: 15)
-                        swatchDot(swatches.solid, size: 15)
-                        swatchDot(swatches.analog, size: 15)
+            VStack(alignment: .leading, spacing: 9) {
+                // Miniature desktop workspace preview using cached preset swatches
+                miniWindowPreview(swatches: swatches)
+
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(preset.title)
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(LiquidTokens.ink)
+                        Text(preset.subtitle)
+                            .font(Theme.footnote)
+                            .foregroundStyle(LiquidTokens.inkSecondary)
+                            .lineLimit(1)
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
+                    HStack(spacing: -3) {
+                        swatchDot(swatches.canvas, size: 12)
+                        swatchDot(swatches.pastel, size: 12)
+                        swatchDot(swatches.solid, size: 12)
+                        swatchDot(swatches.analog, size: 12)
+                    }
                     if selected {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 15))
@@ -2419,19 +2582,9 @@ public struct DesktopSettingsSheet: View {
                             .frame(width: 14, height: 14)
                     }
                 }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(preset.title)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(LiquidTokens.ink)
-                    Text(preset.subtitle)
-                        .font(Theme.footnote)
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                        .lineLimit(1)
-                }
             }
-            .padding(13)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(11)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(selected ? LiquidTokens.signalFill : LiquidTokens.card, in: shape)
             .overlay(shape.strokeBorder(selected ? LiquidTokens.signal : LiquidTokens.border, lineWidth: selected ? 1.4 : 0.75))
             .contentShape(shape)
@@ -2439,16 +2592,94 @@ public struct DesktopSettingsSheet: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Level 3: Manual Color Studio (All 14 Tokens for Light & Dark)
+    private func miniWindowPreview(swatches: LiquidTokens.PresetSwatchColors) -> some View {
+        let frameShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return HStack(spacing: 6) {
+            // Mini sidebar
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 3) {
+                    Circle().fill(swatches.ink.opacity(0.22)).frame(width: 4.5, height: 4.5)
+                    Circle().fill(swatches.ink.opacity(0.16)).frame(width: 4.5, height: 4.5)
+                    Circle().fill(swatches.ink.opacity(0.12)).frame(width: 4.5, height: 4.5)
+                }
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(swatches.pastel)
+                    .frame(height: 11)
+                    .overlay(alignment: .leading) {
+                        Circle().fill(swatches.solid).frame(width: 4.5, height: 4.5).padding(.leading, 4)
+                    }
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(swatches.ink.opacity(0.10))
+                    .frame(height: 8)
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(swatches.ink.opacity(0.08))
+                    .frame(width: 34, height: 8)
+                Spacer(minLength: 0)
+            }
+            .padding(7)
+            .frame(width: 68)
+            .background(swatches.card.opacity(0.65), in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
 
-    private var manualColorStudioContent: some View {
-        VStack(spacing: 10) {
+            // Mini workspace with chart + cards
+            VStack(spacing: 5) {
+                // Hero chart mock
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 2).fill(swatches.ink.opacity(0.65)).frame(width: 28, height: 5)
+                        Spacer()
+                        Capsule().fill(swatches.solid).frame(width: 14, height: 4.5)
+                        Capsule().fill(swatches.analog).frame(width: 10, height: 4.5)
+                    }
+                    HStack(alignment: .bottom, spacing: 3) {
+                        ForEach(0..<8, id: \.self) { idx in
+                            let heights: [CGFloat] = [10, 16, 14, 22, 26, 20, 24, 18]
+                            RoundedRectangle(cornerRadius: 1.5)
+                                .fill(idx.isMultiple(of: 2) ? swatches.solid.opacity(0.75) : swatches.analog.opacity(0.55))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: heights[idx])
+                        }
+                    }
+                    .frame(height: 26, alignment: .bottom)
+                }
+                .padding(6)
+                .background(swatches.card, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+
+                // Bottom twin mini cards
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                        .fill(swatches.card)
+                        .frame(height: 18)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(swatches.solid.opacity(0.75)).frame(width: 28, height: 3.5).padding(.leading, 6)
+                        }
+                    RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                        .fill(swatches.card)
+                        .frame(height: 18)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(swatches.analog.opacity(0.75)).frame(width: 22, height: 3.5).padding(.leading, 6)
+                        }
+                }
+            }
+        }
+        .padding(7)
+        .frame(height: 94)
+        .background(swatches.canvas, in: frameShape)
+        .overlay(frameShape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+    }
+
+    // MARK: - Tab 3: Manual Color Studio (All 14 Tokens + Live Preview)
+
+    private var colorStudioTabContent: some View {
+        let activeColors = manualTab == .light ? model.customThemeColors.light : model.customThemeColors.dark
+
+        return VStack(spacing: 9) {
             // Mode bar: Light/Dark editor + Import from Preset + Reset
             HStack(spacing: 8) {
                 LiquidSegmentedControl(
                     items: ManualModeTab.allCases.map { .init(id: $0, title: $0.title) },
                     selection: $manualTab,
-                    height: 28
+                    height: 28,
+                    animated: false
                 )
                 .frame(width: 186)
 
@@ -2472,13 +2703,13 @@ public struct DesktopSettingsSheet: View {
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .foregroundStyle(LiquidTokens.ink)
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
-                    .background(LiquidTokens.glassCapsule, in: Capsule())
-                    .overlay(Capsule().strokeBorder(LiquidTokens.borderStrong, lineWidth: 0.75))
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(LiquidTokens.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(LiquidTokens.borderStrong, lineWidth: 0.75))
 
                 Button {
                     let defaults = CustomThemeColors()
@@ -2492,13 +2723,8 @@ public struct DesktopSettingsSheet: View {
                 .buttonStyle(LiquidButtonStyle(.ghost, size: .xs, pill: true))
             }
 
-            // Contrast summary bar (Body & Primary CTA contrast ratio check)
-            let activeColors = manualTab == .light ? model.customThemeColors.light : model.customThemeColors.dark
-            HStack(spacing: 12) {
-                contrastChip(L10n.t("正文对比度", "Body Contrast"), activeColors.ink, activeColors.card)
-                contrastChip(L10n.t("按钮对比度", "Button Contrast"), activeColors.signalForeground, activeColors.signal)
-                Spacer()
-            }
+            // Live Token Preview + WCAG Contrast Strip
+            liveStudioPreviewBar(colors: activeColors)
 
             // 50/50 Equal-Height 2-Column Token Grid (7 tokens left | 7 tokens right = all 14 tokens)
             HStack(alignment: .top, spacing: 10) {
@@ -2544,22 +2770,82 @@ public struct DesktopSettingsSheet: View {
         }
     }
 
+    private func liveStudioPreviewBar(colors: CustomThemeModeColors) -> some View {
+        let canvasColor = LiquidTokens.color(fromHex: colors.canvas)
+        let cardColor = LiquidTokens.color(fromHex: colors.card)
+        let borderColor = LiquidTokens.color(fromHex: colors.border)
+        let inkColor = LiquidTokens.color(fromHex: colors.ink)
+        let secondaryInk = LiquidTokens.color(fromHex: colors.inkSecondary)
+        let signalColor = LiquidTokens.color(fromHex: colors.signal)
+        let signalFg = LiquidTokens.color(fromHex: colors.signalForeground)
+        let selectionFill = LiquidTokens.color(fromHex: colors.signalFill)
+        let wavelengthColor = LiquidTokens.color(fromHex: colors.wavelength)
+        let warningColor = LiquidTokens.color(fromHex: colors.warning)
+        let dangerColor = LiquidTokens.color(fromHex: colors.danger)
+
+        return HStack(spacing: 10) {
+            // Miniature live palette sample
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t("预览卡片", "Sample Card"))
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(inkColor)
+                    Text("5G NR · n78")
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(secondaryInk)
+                }
+                Spacer(minLength: 4)
+                Text(L10n.t("选中", "Active"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(signalColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(selectionFill, in: Capsule())
+                Text(L10n.t("主按钮", "Action"))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(signalFg)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(signalColor, in: Capsule())
+                HStack(spacing: 4) {
+                    Circle().fill(wavelengthColor).frame(width: 7, height: 7)
+                    Circle().fill(warningColor).frame(width: 7, height: 7)
+                    Circle().fill(dangerColor).frame(width: 7, height: 7)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(cardColor, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(borderColor, lineWidth: 0.75))
+            .padding(5)
+            .background(canvasColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+
+            VStack(alignment: .leading, spacing: 4) {
+                contrastChip(L10n.t("正文", "Body"), colors.ink, colors.card)
+                contrastChip(L10n.t("按钮", "Button"), colors.signalForeground, colors.signal)
+            }
+            .fixedSize()
+        }
+    }
+
     private func contrastChip(_ label: String, _ fg: UInt32, _ bg: UInt32) -> some View {
         let ratio = Self.contrastRatio(fg, bg)
         let ok = ratio >= 4.5
         return HStack(spacing: 5) {
             Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(ok ? LiquidTokens.jadeInk : LiquidTokens.ochreInk)
             Text(label)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(LiquidTokens.inkSecondary)
-            Text(String(format: "%.2f : 1", ratio))
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+            Text(String(format: "%.1f:1", ratio))
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundStyle(ok ? LiquidTokens.ink : LiquidTokens.ochreInk)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.vertical, 3.5)
+        .frame(width: 112, alignment: .leading)
         .background(LiquidTokens.well.opacity(0.65), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
@@ -2620,7 +2906,7 @@ public struct DesktopSettingsSheet: View {
                 .labelsHidden()
                 .fixedSize()
         }
-        .frame(height: 24)
+        .frame(height: 23)
     }
 
     private func swatchDot(_ color: Color, size: CGFloat = 13) -> some View {
@@ -2628,5 +2914,64 @@ public struct DesktopSettingsSheet: View {
             .fill(color)
             .frame(width: size, height: size)
             .overlay(Circle().strokeBorder(LiquidTokens.borderStrong, lineWidth: 0.75))
+    }
+}
+
+/// Isolated live session leaf card so 3-second telemetry polling updates ONLY this small card
+/// on the General tab and never re-evaluates the rest of `DesktopSettingsSheet`.
+private struct SettingsSessionCard: View {
+    let model: ShellModel
+    let onRelogin: () -> Void
+
+    var body: some View {
+        let address = model.lanAddress.isEmpty ? model.draftAddress : model.lanAddress
+        LiquidCard(padding: 13, spacing: 9) {
+            HStack(spacing: 8) {
+                PanelHeading(L10n.t("会话与凭据管理", "Session & Credentials"))
+                Spacer()
+                HStack(spacing: 5) {
+                    StatusDot(model.data.isLive ? .positive : (model.data.connected ? .warning : .negative), size: 5.5)
+                    Text(model.data.statusText)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(model.data.isLive ? LiquidTokens.inkSecondary : LiquidTokens.inkTertiary)
+                }
+            }
+
+            LiquidSeparator()
+
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L10n.t("路由器管理地址", "Router Gateway"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
+                    HStack(spacing: 7) {
+                        Text(address.isEmpty ? "—" : address)
+                            .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(LiquidTokens.ink)
+                        LiquidBadge(
+                            model.isRememberingCredential
+                                ? L10n.t("钥匙串已保存", "Saved in Keychain")
+                                : L10n.t("未保存密码", "Not Saved"),
+                            tone: model.isRememberingCredential ? .neutral : .neutral,
+                            compact: true
+                        )
+                    }
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    Button(action: onRelogin) {
+                        Label(L10n.t("重新登录", "Sign In"), systemImage: "person.badge.key")
+                    }
+                    .buttonStyle(LiquidButtonStyle(.secondary, size: .sm, pill: true))
+                    .disabled(model.busy)
+
+                    Button(action: model.forgetCredentialAction) {
+                        Label(L10n.t("清除密码", "Forget Key"), systemImage: "key.slash")
+                    }
+                    .buttonStyle(LiquidButtonStyle(.destructiveGlass, size: .sm, pill: true))
+                    .disabled(!model.isRememberingCredential || model.busy)
+                }
+            }
+        }
     }
 }

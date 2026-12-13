@@ -253,8 +253,7 @@ final class Renderer {
                     .strokeBorder(LiquidTokens.border, lineWidth: 0.5)
             )
         let controller = NSHostingController(rootView: sheet)
-        let fitting = controller.sizeThatFits(in: NSSize(width: 680, height: 1000))
-        let contentSize = NSSize(width: 680, height: max(360, ceil(fitting.height)))
+        let contentSize = NSSize(width: DesktopSettingsSheet.sheetWidth, height: DesktopSettingsSheet.sheetHeight)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: contentSize),
             styleMask: [.borderless],
@@ -267,7 +266,7 @@ final class Renderer {
         window.isReleasedWhenClosed = false
         window.contentViewController = controller
         window.setContentSize(contentSize)
-        try await capture(name, window: window, expectedSize: nil)
+        try await capture(name, window: window, expectedSize: contentSize)
     }
 
     func capture(_ name: String, window: NSWindow, expectedSize: NSSize?) async throws {
@@ -447,6 +446,12 @@ struct Fixtures {
                       body: L10n.t("合成测试通知 2a90：演示套餐剩余 42 GB，仅用于界面与测试。",
                                    "Synthetic notice 2a90: 42 GB remaining on demo plan (UI fixture only)."),
                       date: "2026/10/09 13:58:55", isRead: false)
+            ]),
+            SMSThread(phone: L10n.t("安全验证", "Security"), messages: [
+                .init(id: "4", sender: L10n.t("安全验证", "Security"),
+                      body: L10n.t("【示例服务】登录验证码 482910，5 分钟内有效（仅用于界面演示）。",
+                                   "[Demo] Your verification code is 482910. Valid for 5 min (UI fixture)."),
+                      date: "2026/10/09 14:02:15", isRead: false)
             ]),
             SMSThread(phone: L10n.t("服务通知", "Carrier Notice"), messages: [
                 .init(id: "3", sender: L10n.t("服务通知", "Carrier Notice"),

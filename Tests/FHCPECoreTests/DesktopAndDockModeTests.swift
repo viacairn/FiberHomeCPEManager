@@ -220,4 +220,24 @@ import Foundation
         L10n.overrideLanguage = .en
         #expect(DesktopSection.router.title == "Router")
     }
+
+    @Test func overviewOTPExtractorDetectsCodesWithoutFalsePositives() {
+        #expect(OverviewOTPExtractor.extractCode(from: "【示例】您的登录验证码为 482910，5分钟内有效。") == "482910")
+        #expect(OverviewOTPExtractor.extractCode(from: "Your verification code is 739104. Do not share.") == "739104")
+        #expect(OverviewOTPExtractor.extractCode(from: "8521 is your one-time code for Demo App.") == "8521")
+        #expect(OverviewOTPExtractor.extractCode(from: "2026/10/09 套餐剩余 42 GB，详情请致电 10010。") == nil)
+        #expect(OverviewOTPExtractor.extractCode(from: "Your device firmware RP0112 update completed.") == nil)
+    }
+
+    @Test func settingsSheetKeepsIdenticalFixedDimensionsAcrossAllTabs() {
+        _ = NSApplication.shared
+        let model = ShellModel(route: .main)
+        model.lanAddress = "192.168.8.1"
+        for route in [DesktopSettingsSheet.Route.main, .theme, .manual] {
+            let controller = NSHostingController(rootView: DesktopSettingsSheet(model: model, initialRoute: route))
+            let size = controller.sizeThatFits(in: NSSize(width: 1000, height: 1000))
+            #expect(abs(size.width - DesktopSettingsSheet.sheetWidth) < 1)
+            #expect(abs(size.height - DesktopSettingsSheet.sheetHeight) < 1)
+        }
+    }
 }

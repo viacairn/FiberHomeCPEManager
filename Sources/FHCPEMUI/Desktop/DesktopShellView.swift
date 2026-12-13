@@ -88,6 +88,10 @@ public struct DesktopShellView: View {
         }
         .sheet(isPresented: $model.desktopSettingsPresented) {
             DesktopSettingsSheet(model: model)
+                .environment(\.appNotices, model.notices)
+                .environment(\.fhcpemLanguage, activeLanguage)
+                .environment(\.fhcpemTheme, activeTheme)
+                .environment(\.locale, Locale(identifier: L10n.isChinese ? "zh_Hans" : "en_US"))
         }
     }
 
