@@ -202,11 +202,18 @@ import Foundation
 
         for preset in AppThemePreset.builtInCases {
             let palette = LiquidThemePalette.palette(for: preset)
+            #expect(palette.light.card == palette.light.cardProminent)
+            #expect(palette.dark.card == palette.dark.cardProminent)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.light.ink, palette.light.card) >= 4.5)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.dark.ink, palette.dark.card) >= 4.5)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.light.inkSecondary, palette.light.card) >= 4.5)
+            #expect(DesktopSettingsSheet.contrastRatio(palette.dark.inkSecondary, palette.dark.card) >= 4.5)
             #expect(DesktopSettingsSheet.contrastRatio(palette.light.ink, palette.light.canvas) >= 4.5)
             #expect(DesktopSettingsSheet.contrastRatio(palette.dark.ink, palette.dark.canvas) >= 4.5)
             #expect(DesktopSettingsSheet.contrastRatio(palette.light.signalForeground, palette.light.signal) >= 4.5)
             #expect(DesktopSettingsSheet.contrastRatio(palette.dark.signalForeground, palette.dark.signal) >= 4.5)
         }
+        #expect(LiquidTokens.hex(from: LiquidTokens.trafficDownload) != LiquidTokens.hex(from: LiquidTokens.trafficUpload))
         #expect(CustomThemeModeColors.defaultLight.signal == LiquidThemePalette.chatGPTGlass.light.signal)
         #expect(DesktopSettingsSheet.contrastRatio(
             CustomThemeModeColors.defaultLight.signalForeground,

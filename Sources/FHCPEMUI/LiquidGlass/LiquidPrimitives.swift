@@ -223,31 +223,17 @@ public struct LiquidHeroPrism<Content: View>: View {
         .padding(padding)
         .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
         .background {
-            ZStack {
-                shape
-                    .fill(LiquidTokens.cardProminent)
-                    .shadow(color: LiquidTokens.shadow, radius: 6, x: 0, y: 2)
-                LinearGradient(
-                    colors: [
-                        LiquidTokens.specularTop.opacity(0.18),
-                        Color.clear
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .clipShape(shape)
-            }
+            shape
+                .fill(LiquidTokens.card)
+                .shadow(color: LiquidTokens.shadow, radius: 5, x: 0, y: 2)
         }
         .overlay(
             shape.inset(by: 0.5)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [LiquidTokens.specularTop, LiquidTokens.borderStrong, LiquidTokens.border],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.85
-                )
+                .strokeBorder(LiquidTokens.specularRimGradient, lineWidth: 0.85)
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75)
                 .allowsHitTesting(false)
         )
     }

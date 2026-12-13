@@ -63,84 +63,84 @@ public struct LiquidThemePalette: Sendable {
     public let dark: Mode
 
     /// Preset 1: Sky Glass — inspired by latest iOS ChatGPT Liquid Glass
-    /// Light: airy alabaster cloud + frosted specular glass capsules + vivid sky-azure primary pill (#0072D0).
-    /// Dark: deep OLED obsidian (#060708) + tactile elevated charcoal bento tiles (#16181B) + luminous glass capsules + sky-azure (#14A3FF).
+    /// Unified crisp luminous cards across all modules (matching the Home carrier ribbon)
+    /// over a soft alabaster canvas (Light) or deep obsidian backdrop (Dark).
     public static let chatGPTGlass = LiquidThemePalette(
         light: Mode(
-            canvas: 0xF5F6F8,
-            ambientPrimary: 0xD6EEFF, ambientPrimaryAlpha: 0.34,
-            ambientSecondary: 0xE2E7FB, ambientSecondaryAlpha: 0.22,
-            glassChrome: 0xF8F9FB, glassCapsule: 0xFAFBFC,
-            card: 0xECEEF2, cardProminent: 0xF8F9FB, cardHover: 0xE3E6EC,
-            well: 0xE5E7EC, controlFill: 0xE8EAF0, controlHover: 0xDCDFE7,
-            inputBackground: 0xFAFBFC,
-            specularTop: 0xFCFDFF, specularTopAlpha: 0.96,
-            specularBottom: 0x111317, specularBottomAlpha: 0.055,
-            border: 0xD6DAE1, borderStrong: 0xB8BFC9,
-            ink: 0x111317, inkSecondary: 0x5B616C, inkTertiary: 0x737985,
+            canvas: 0xEFF2F6,
+            ambientPrimary: 0xD6EEFF, ambientPrimaryAlpha: 0.30,
+            ambientSecondary: 0xE2E7FB, ambientSecondaryAlpha: 0.18,
+            glassChrome: 0xF4F6F9, glassCapsule: 0xFAFBFD,
+            card: 0xFAFBFD, cardProminent: 0xFAFBFD, cardHover: 0xF0F3F8,
+            well: 0xECEFF4, controlFill: 0xE5E9F0, controlHover: 0xDAE0EA,
+            inputBackground: 0xF3F5F9,
+            specularTop: 0xFFFFFF, specularTopAlpha: 0.96,
+            specularBottom: 0x111419, specularBottomAlpha: 0.045,
+            border: 0xDCE1E8, borderStrong: 0xBCC4D0,
+            ink: 0x111419, inkSecondary: 0x525A66, inkTertiary: 0x6B7482,
             signal: 0x0072D0, signalHover: 0x0060B3, signalInk: 0x0062B8,
-            signalFill: 0xD2ECFF, signalFillAlpha: 0.65,
+            signalFill: 0xD8EEFF, signalFillAlpha: 0.72,
             signalBorder: 0x89C9F8, signalForeground: 0xF8FBFE,
             wavelength: 0x557CF2, wavelengthHover: 0x4369DE, wavelengthInk: 0x4569D6,
-            wavelengthFill: 0xDEE6FE, wavelengthFillAlpha: 0.65, wavelengthBorder: 0xB1C2F7,
+            wavelengthFill: 0xE4EAFF, wavelengthFillAlpha: 0.72, wavelengthBorder: 0xB1C2F7,
             warning: 0x9E6B24, danger: 0xB8464B
         ),
         dark: Mode(
-            canvas: 0x060708,
-            ambientPrimary: 0x0B385C, ambientPrimaryAlpha: 0.20,
-            ambientSecondary: 0x1A254B, ambientSecondaryAlpha: 0.14,
-            glassChrome: 0x111316, glassCapsule: 0x1B1D22,
-            card: 0x16181B, cardProminent: 0x1C1E23, cardHover: 0x202228,
-            well: 0x1E2026, controlFill: 0x21232A, controlHover: 0x2B2E36,
-            inputBackground: 0x101215,
-            specularTop: 0xE4EAF2, specularTopAlpha: 0.16,
+            canvas: 0x090B0E,
+            ambientPrimary: 0x0B385C, ambientPrimaryAlpha: 0.18,
+            ambientSecondary: 0x1A254B, ambientSecondaryAlpha: 0.12,
+            glassChrome: 0x111418, glassCapsule: 0x1E2229,
+            card: 0x1A1D22, cardProminent: 0x1A1D22, cardHover: 0x22262D,
+            well: 0x23272F, controlFill: 0x262B34, controlHover: 0x303641,
+            inputBackground: 0x111419,
+            specularTop: 0xE4EAF2, specularTopAlpha: 0.14,
             specularBottom: 0x000000, specularBottomAlpha: 0.44,
-            border: 0x292C33, borderStrong: 0x404550,
-            ink: 0xF2F3F5, inkSecondary: 0x9CA2AE, inkTertiary: 0x727884,
-            signal: 0x14A3FF, signalHover: 0x33B0FF, signalInk: 0x3EB6FF,
-            signalFill: 0x0E2B40, signalFillAlpha: 0.90,
-            signalBorder: 0x225B85, signalForeground: 0x061018,
-            wavelength: 0x6D93FF, wavelengthHover: 0x84A4FF, wavelengthInk: 0x82A2FF,
-            wavelengthFill: 0x1B2542, wavelengthFillAlpha: 0.88, wavelengthBorder: 0x394D85,
+            border: 0x2C303A, borderStrong: 0x434956,
+            ink: 0xF3F5F8, inkSecondary: 0xA2AAB6, inkTertiary: 0x7E8693,
+            signal: 0x18A4FF, signalHover: 0x38B3FF, signalInk: 0x42B8FF,
+            signalFill: 0x102E45, signalFillAlpha: 0.90,
+            signalBorder: 0x24608C, signalForeground: 0x061018,
+            wavelength: 0x6F93FF, wavelengthHover: 0x85A5FF, wavelengthInk: 0x84A4FF,
+            wavelengthFill: 0x1D2847, wavelengthFillAlpha: 0.88, wavelengthBorder: 0x3B508A,
             warning: 0xE0B46C, danger: 0xE07A7E
         )
     )
 
-    /// Preset 2: Misty Blue (DESIGN.md OKLCH H = 248° Misty Periwinkle Slate + H = 286° Soft Lavender Mist)
+    /// Preset 2: Misty Blue (Unified luminous slate-tinted cards)
     public static let mistBlue = LiquidThemePalette(
         light: Mode(
-            canvas: 0xF3F7FB,
-            ambientPrimary: 0xDCEAF8, ambientPrimaryAlpha: 0.36,
-            ambientSecondary: 0xE3E3FA, ambientSecondaryAlpha: 0.24,
-            glassChrome: 0xEAF1F8, glassCapsule: 0xEDF3FA,
-            card: 0xEAF1F8, cardProminent: 0xF4F8FC, cardHover: 0xE1EAF3,
-            well: 0xE2EAF3, controlFill: 0xE3ECF5, controlHover: 0xD6E2EE,
-            inputBackground: 0xF8FBFE,
-            specularTop: 0xF8FBFE, specularTopAlpha: 0.92,
-            specularBottom: 0x1C2229, specularBottomAlpha: 0.05,
-            border: 0xD2DDE7, borderStrong: 0xB5C3D1,
-            ink: 0x1C2229, inkSecondary: 0x5A636C, inkTertiary: 0x6A727A,
+            canvas: 0xEAF0F6,
+            ambientPrimary: 0xDCEAF8, ambientPrimaryAlpha: 0.30,
+            ambientSecondary: 0xE3E3FA, ambientSecondaryAlpha: 0.18,
+            glassChrome: 0xEFF4F9, glassCapsule: 0xF7FAFD,
+            card: 0xF7FAFD, cardProminent: 0xF7FAFD, cardHover: 0xEDF3F9,
+            well: 0xE8EFF7, controlFill: 0xE1EAF3, controlHover: 0xD5E1ED,
+            inputBackground: 0xF0F5FA,
+            specularTop: 0xFFFFFF, specularTopAlpha: 0.92,
+            specularBottom: 0x182028, specularBottomAlpha: 0.045,
+            border: 0xD3DFEB, borderStrong: 0xB4C4D4,
+            ink: 0x182028, inkSecondary: 0x505B67, inkTertiary: 0x67727F,
             signal: 0x386894, signalHover: 0x2D5D88, signalInk: 0x2D5D88,
-            signalFill: 0xCCE4FC, signalFillAlpha: 0.62,
+            signalFill: 0xD4E8FC, signalFillAlpha: 0.68,
             signalBorder: 0x9BC3E8, signalForeground: 0xF8FBFE,
             wavelength: 0x6B679C, wavelengthHover: 0x5B578C, wavelengthInk: 0x5E5A8F,
-            wavelengthFill: 0xDFDFFC, wavelengthFillAlpha: 0.62, wavelengthBorder: 0xBFC0E8,
+            wavelengthFill: 0xE4E4FD, wavelengthFillAlpha: 0.68, wavelengthBorder: 0xBFC0E8,
             warning: 0x8B5C22, danger: 0x994D51
         ),
         dark: Mode(
-            canvas: 0x0E1216,
+            canvas: 0x0C1015,
             ambientPrimary: 0x283C52, ambientPrimaryAlpha: 0.16,
             ambientSecondary: 0x312F4A, ambientSecondaryAlpha: 0.12,
-            glassChrome: 0x151B21, glassCapsule: 0x1A2128,
-            card: 0x161B21, cardProminent: 0x1A2027, cardHover: 0x1E252D,
-            well: 0x1F262D, controlFill: 0x212932, controlHover: 0x2A3440,
-            inputBackground: 0x11161C,
+            glassChrome: 0x131920, glassCapsule: 0x1E2630,
+            card: 0x1A2129, cardProminent: 0x1A2129, cardHover: 0x212A34,
+            well: 0x222B35, controlFill: 0x242E39, controlHover: 0x2E3A47,
+            inputBackground: 0x12181F,
             specularTop: 0xD5E2F0, specularTopAlpha: 0.12,
             specularBottom: 0x06090C, specularBottomAlpha: 0.36,
-            border: 0x2D353E, borderStrong: 0x44505C,
-            ink: 0xE5EAEF, inkSecondary: 0xA3ACB5, inkTertiary: 0x7E868D,
+            border: 0x2E3843, borderStrong: 0x455362,
+            ink: 0xEAF0F6, inkSecondary: 0xA4B0BC, inkTertiary: 0x808D9A,
             signal: 0x81B0DD, signalHover: 0x8EBDEA, signalInk: 0x8EC0EB,
-            signalFill: 0x1C2D3D, signalFillAlpha: 0.88,
+            signalFill: 0x1E3042, signalFillAlpha: 0.88,
             signalBorder: 0x3B5F80, signalForeground: 0x0C1218,
             wavelength: 0xABA9DF, wavelengthHover: 0xBAB8EA, wavelengthInk: 0xB3B1E4,
             wavelengthFill: 0x2C2B3F, wavelengthFillAlpha: 0.86, wavelengthBorder: 0x4E4C73,
@@ -148,39 +148,39 @@ public struct LiquidThemePalette: Sendable {
         )
     )
 
-    /// Preset 3: Warm Oat (DESIGN.md OKLCH H = 66° Warm Oat Linen + H = 32° Soft Apricot Clay)
+    /// Preset 3: Warm Oat (Unified warm paper cards)
     public static let warmOat = LiquidThemePalette(
         light: Mode(
-            canvas: 0xFBF6F1,
-            ambientPrimary: 0xF5E5D5, ambientPrimaryAlpha: 0.34,
-            ambientSecondary: 0xF8DDD4, ambientSecondaryAlpha: 0.22,
-            glassChrome: 0xF6EDE5, glassCapsule: 0xF8F1EA,
-            card: 0xF6EDE5, cardProminent: 0xFBF7F2, cardHover: 0xEFE4DA,
-            well: 0xF0E5DB, controlFill: 0xEFE4DA, controlHover: 0xE5D7C9,
-            inputBackground: 0xFDF9F6,
-            specularTop: 0xFDF9F6, specularTopAlpha: 0.92,
-            specularBottom: 0x261F18, specularBottomAlpha: 0.05,
-            border: 0xE4D8CD, borderStrong: 0xCEBFB0,
-            ink: 0x261F18, inkSecondary: 0x685F56, inkTertiary: 0x796F66,
+            canvas: 0xF3ECE4,
+            ambientPrimary: 0xF5E5D5, ambientPrimaryAlpha: 0.28,
+            ambientSecondary: 0xF8DDD4, ambientSecondaryAlpha: 0.18,
+            glassChrome: 0xF6F0E9, glassCapsule: 0xFCF9F5,
+            card: 0xFCF9F5, cardProminent: 0xFCF9F5, cardHover: 0xF3ECE3,
+            well: 0xEFE7DD, controlFill: 0xEAE0D5, controlHover: 0xE0D3C5,
+            inputBackground: 0xF6F0E8,
+            specularTop: 0xFFFDFB, specularTopAlpha: 0.92,
+            specularBottom: 0x241D16, specularBottomAlpha: 0.045,
+            border: 0xE2D7CB, borderStrong: 0xCBBDAE,
+            ink: 0x241D16, inkSecondary: 0x5E544B, inkTertiary: 0x74695F,
             signal: 0x81582B, signalHover: 0x754C1F, signalInk: 0x754C1F,
-            signalFill: 0xF6DCC3, signalFillAlpha: 0.62,
+            signalFill: 0xF6DFC7, signalFillAlpha: 0.68,
             signalBorder: 0xDEC0A1, signalForeground: 0xFDF9F6,
             wavelength: 0x96564A, wavelengthHover: 0x86493E, wavelengthInk: 0x8A4E42,
-            wavelengthFill: 0xFCD8D0, wavelengthFillAlpha: 0.60, wavelengthBorder: 0xE2B8AE,
+            wavelengthFill: 0xFCDBD4, wavelengthFillAlpha: 0.66, wavelengthBorder: 0xE2B8AE,
             warning: 0x8B5C22, danger: 0x994D51
         ),
         dark: Mode(
-            canvas: 0x14100D,
+            canvas: 0x120E0B,
             ambientPrimary: 0x43311F, ambientPrimaryAlpha: 0.16,
             ambientSecondary: 0x452A24, ambientSecondaryAlpha: 0.12,
-            glassChrome: 0x1D1813, glassCapsule: 0x221C17,
-            card: 0x1E1914, cardProminent: 0x231D18, cardHover: 0x28211B,
-            well: 0x2A231C, controlFill: 0x2C251E, controlHover: 0x362E26,
+            glassChrome: 0x1A1511, glassCapsule: 0x26201A,
+            card: 0x231D18, cardProminent: 0x231D18, cardHover: 0x2B241E,
+            well: 0x2D261F, controlFill: 0x302922, controlHover: 0x3B322A,
             inputBackground: 0x18130F,
             specularTop: 0xEDE0D3, specularTopAlpha: 0.12,
             specularBottom: 0x0A0705, specularBottomAlpha: 0.38,
-            border: 0x3A322A, borderStrong: 0x574B40,
-            ink: 0xEEE8E3, inkSecondary: 0xB2A9A0, inkTertiary: 0x8A8178,
+            border: 0x3D342C, borderStrong: 0x5A4E42,
+            ink: 0xF1EBE5, inkSecondary: 0xB5ABA2, inkTertiary: 0x8F857B,
             signal: 0xD0A479, signalHover: 0xDDB185, signalInk: 0xD7AE85,
             signalFill: 0x382818, signalFillAlpha: 0.88,
             signalBorder: 0x664C32, signalForeground: 0x150F0A,
@@ -190,39 +190,39 @@ public struct LiquidThemePalette: Sendable {
         )
     )
 
-    /// Preset 4: Quiet Quartz (DESIGN.md OKLCH H = 240° Ultra-Low-Chroma Architectural Stone)
+    /// Preset 4: Quiet Quartz (Unified crisp architectural stone cards)
     public static let quietQuartz = LiquidThemePalette(
         light: Mode(
-            canvas: 0xF5F7F9,
-            ambientPrimary: 0xE5E9EE, ambientPrimaryAlpha: 0.34,
-            ambientSecondary: 0xE3E8EC, ambientSecondaryAlpha: 0.22,
-            glassChrome: 0xECF0F2, glassCapsule: 0xF0F3F5,
-            card: 0xECF0F2, cardProminent: 0xF6F8FA, cardHover: 0xE3E8EB,
-            well: 0xE4E8EB, controlFill: 0xE5E9EC, controlHover: 0xD9DFE3,
-            inputBackground: 0xF8FAFC,
-            specularTop: 0xF8FAFC, specularTopAlpha: 0.92,
-            specularBottom: 0x1D2022, specularBottomAlpha: 0.05,
-            border: 0xD7DBDF, borderStrong: 0xBBC2C7,
-            ink: 0x1D2022, inkSecondary: 0x5E6266, inkTertiary: 0x6F7478,
+            canvas: 0xECEFF2,
+            ambientPrimary: 0xE5E9EE, ambientPrimaryAlpha: 0.28,
+            ambientSecondary: 0xE3E8EC, ambientSecondaryAlpha: 0.18,
+            glassChrome: 0xF1F4F6, glassCapsule: 0xF9FAFB,
+            card: 0xF9FAFB, cardProminent: 0xF9FAFB, cardHover: 0xEFF2F5,
+            well: 0xEAECEF, controlFill: 0xE3E7EA, controlHover: 0xD7DDE1,
+            inputBackground: 0xF2F4F6,
+            specularTop: 0xFFFFFF, specularTopAlpha: 0.92,
+            specularBottom: 0x1B1F22, specularBottomAlpha: 0.045,
+            border: 0xD8DDE2, borderStrong: 0xBCC3CA,
+            ink: 0x1B1F22, inkSecondary: 0x565C61, inkTertiary: 0x6D747A,
             signal: 0x444F57, signalHover: 0x39444C, signalInk: 0x39444C,
-            signalFill: 0xD8E1E8, signalFillAlpha: 0.65,
+            signalFill: 0xDCE4EA, signalFillAlpha: 0.70,
             signalBorder: 0xB3C0C9, signalForeground: 0xF8FAFC,
             wavelength: 0x586D75, wavelengthHover: 0x4B5F66, wavelengthInk: 0x4F636B,
-            wavelengthFill: 0xDAE4E7, wavelengthFillAlpha: 0.65, wavelengthBorder: 0xB6C6CC,
+            wavelengthFill: 0xDFE8EB, wavelengthFillAlpha: 0.70, wavelengthBorder: 0xB6C6CC,
             warning: 0x8B5C22, danger: 0x994D51
         ),
         dark: Mode(
-            canvas: 0x0F1112,
+            canvas: 0x0D0F11,
             ambientPrimary: 0x2B3034, ambientPrimaryAlpha: 0.16,
             ambientSecondary: 0x242D30, ambientSecondaryAlpha: 0.12,
-            glassChrome: 0x16191B, glassCapsule: 0x1B1E20,
-            card: 0x171A1C, cardProminent: 0x1C1F22, cardHover: 0x202427,
-            well: 0x212527, controlFill: 0x23272A, controlHover: 0x2C3135,
-            inputBackground: 0x121416,
+            glassChrome: 0x141719, glassCapsule: 0x202427,
+            card: 0x1C1F22, cardProminent: 0x1C1F22, cardHover: 0x23272B,
+            well: 0x24282C, controlFill: 0x272C30, controlHover: 0x31373C,
+            inputBackground: 0x121517,
             specularTop: 0xE0E5E9, specularTopAlpha: 0.12,
             specularBottom: 0x060708, specularBottomAlpha: 0.38,
-            border: 0x2F3337, borderStrong: 0x484E52,
-            ink: 0xE7EAEC, inkSecondary: 0xA5AAAE, inkTertiary: 0x7E8387,
+            border: 0x303539, borderStrong: 0x4A5056,
+            ink: 0xECEFF1, inkSecondary: 0xA6ACB1, inkTertiary: 0x82898F,
             signal: 0xB6BFC6, signalHover: 0xC3CCD3, signalInk: 0xC4CDD4,
             signalFill: 0x242B30, signalFillAlpha: 0.88,
             signalBorder: 0x4A565F, signalForeground: 0x0F1112,
@@ -237,19 +237,19 @@ public struct LiquidThemePalette: Sendable {
         func buildMode(_ c: CustomThemeModeColors, isDark: Bool) -> Mode {
             Mode(
                 canvas: c.canvas,
-                ambientPrimary: c.signalFill, ambientPrimaryAlpha: isDark ? 0.22 : 0.34,
+                ambientPrimary: c.signalFill, ambientPrimaryAlpha: isDark ? 0.20 : 0.30,
                 ambientSecondary: c.wavelength, ambientSecondaryAlpha: isDark ? 0.10 : 0.12,
                 glassChrome: c.glassChrome,
-                glassCapsule: c.glassChrome,
+                glassCapsule: c.card,
                 card: c.card,
-                cardProminent: isDark ? c.card : c.glassChrome,
+                cardProminent: c.card,
                 cardHover: c.well,
                 well: c.well,
                 controlFill: c.well,
                 controlHover: c.border,
                 inputBackground: isDark ? c.canvas : c.glassChrome,
-                specularTop: isDark ? 0xE6ECF5 : 0xFCFDFF, specularTopAlpha: isDark ? 0.14 : 0.92,
-                specularBottom: isDark ? 0x000000 : c.ink, specularBottomAlpha: isDark ? 0.42 : 0.055,
+                specularTop: isDark ? 0xE6ECF5 : 0xFFFFFF, specularTopAlpha: isDark ? 0.14 : 0.92,
+                specularBottom: isDark ? 0x000000 : c.ink, specularBottomAlpha: isDark ? 0.42 : 0.045,
                 border: c.border,
                 borderStrong: c.borderStrong,
                 ink: c.ink,
@@ -396,7 +396,7 @@ public enum LiquidTokens {
             ambientSapphire = pair((l.ambientSecondary, l.ambientSecondaryAlpha), (d.ambientSecondary, d.ambientSecondaryAlpha))
             glassChrome = solid(l.glassChrome, d.glassChrome, alpha: 0.90)
             glassCapsule = solid(l.glassCapsule, d.glassCapsule, alpha: 0.90)
-            card = solid(l.card, d.card, alpha: 0.94)
+            card = solid(l.card, d.card, alpha: 0.98)
             cardProminent = solid(l.cardProminent, d.cardProminent, alpha: 0.98)
             cardHover = solid(l.cardHover, d.cardHover, alpha: 0.96)
             well = solid(l.well, d.well, alpha: 0.76)
@@ -463,6 +463,8 @@ public enum LiquidTokens {
 
     private nonisolated(unsafe) static let paletteState = PaletteState()
     private static let cachedStatusPositiveDot: Color = dynamic(light: hex(0x6BA887), dark: hex(0x7DBB9A))
+    private static let cachedTrafficDownload: Color = dynamic(light: hex(0x0072D0), dark: hex(0x22A6FF))
+    private static let cachedTrafficUpload: Color = dynamic(light: hex(0xDF6E21), dark: hex(0xF59E0B))
 
     /// Active theme preset (loaded from user defaults; mutated via `applyTheme(_:customColors:)`).
     public static var currentTheme: AppThemePreset {
@@ -627,6 +629,11 @@ public enum LiquidTokens {
 
     /// Restrained airy pastel mint-sage reserved strictly for tiny 5–6pt live status dots.
     public static var statusPositiveDot: Color { cachedStatusPositiveDot }
+
+    /// High-separation dual-series telemetry chart channels (Sky Blue ↓ vs Warm Amber ↑)
+    /// so Download and Upload curves are immediately distinct in both Light and Dark modes.
+    public static var trafficDownload: Color { cachedTrafficDownload }
+    public static var trafficUpload: Color { cachedTrafficUpload }
 
     // MARK: Semantic Warning & Danger (Customizable in Manual Mode)
 

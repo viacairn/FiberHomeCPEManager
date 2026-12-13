@@ -240,8 +240,8 @@ public struct DualThroughputChart: View {
 
     public init(
         samples: [ThroughputSample],
-        downloadColor: Color = LiquidTokens.signal,
-        uploadColor: Color = LiquidTokens.wavelength,
+        downloadColor: Color = LiquidTokens.trafficDownload,
+        uploadColor: Color = LiquidTokens.trafficUpload,
         height: CGFloat = 144,
         hoveredIndex: Binding<Int?> = .constant(nil)
     ) {

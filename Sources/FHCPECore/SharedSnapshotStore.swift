@@ -172,18 +172,18 @@ public struct CustomThemeModeColors: Codable, Equatable, Sendable {
     }
 
     public static let defaultLight = CustomThemeModeColors(
-        canvas: 0xF5F6F8, card: 0xECEEF2, glassChrome: 0xF8F9FB, well: 0xE5E7EC,
-        border: 0xD5D9E0, borderStrong: 0xB8BFC9,
-        ink: 0x111317, inkSecondary: 0x5B616C,
-        signal: 0x0072D0, signalForeground: 0xF8FBFE, signalFill: 0xD2ECFF,
+        canvas: 0xEFF2F6, card: 0xFAFBFD, glassChrome: 0xF4F6F9, well: 0xECEFF4,
+        border: 0xDCE1E8, borderStrong: 0xBCC4D0,
+        ink: 0x111419, inkSecondary: 0x525A66,
+        signal: 0x0072D0, signalForeground: 0xF8FBFE, signalFill: 0xD8EEFF,
         wavelength: 0x557CF2, warning: 0x9E6B24, danger: 0xB8464B
     )
 
     public static let defaultDark = CustomThemeModeColors(
-        canvas: 0x07080A, card: 0x16181C, glassChrome: 0x121418, well: 0x1E2127,
-        border: 0x2B2E36, borderStrong: 0x414652,
-        ink: 0xF2F3F6, inkSecondary: 0x9CA2AE,
-        signal: 0x18A4FF, signalForeground: 0x061018, signalFill: 0x112B3F,
+        canvas: 0x090B0E, card: 0x1A1D22, glassChrome: 0x111418, well: 0x23272F,
+        border: 0x2C303A, borderStrong: 0x434956,
+        ink: 0xF3F5F8, inkSecondary: 0xA2AAB6,
+        signal: 0x18A4FF, signalForeground: 0x061018, signalFill: 0x102E45,
         wavelength: 0x6F93FF, warning: 0xE0B46C, danger: 0xE07A7E
     )
 }

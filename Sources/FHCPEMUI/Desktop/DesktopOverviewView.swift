@@ -140,47 +140,35 @@ public struct DesktopOverviewView: View {
     }
 
     private var carrierIdentityBlock: some View {
-        HStack(spacing: 10) {
-            if data.shouldShowCellularSummary {
-                SignalBars(level: data.signalBars, activeColor: LiquidTokens.ink,
-                           inactiveColor: LiquidTokens.borderStrong,
-                           barWidth: 3.5, gap: 2.5, unit: 3.4)
-            } else {
-                Image(systemName: "cable.connector")
-                    .font(.system(size: 14, weight: .semibold))
+        VStack(alignment: .leading, spacing: 3.5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(heroTitle)
+                    .font(.system(size: 15.5, weight: .bold))
                     .foregroundStyle(LiquidTokens.ink)
+                    .lineLimit(1)
+                if let plmn = carrierPLMN {
+                    Text(plmn)
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
+                        .fixedSize()
+                }
             }
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(heroTitle)
-                        .font(.system(size: 15.5, weight: .bold))
-                        .foregroundStyle(LiquidTokens.ink)
-                        .lineLimit(1)
-                    if let plmn = carrierPLMN {
-                        Text(plmn)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(LiquidTokens.inkTertiary)
-                            .fixedSize()
+            if data.isLive, data.hasCellularSignal {
+                HStack(spacing: 4) {
+                    tagText(data.network)
+                    if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
+                        tagText(mode)
                     }
-                }
-                if data.isLive, data.hasCellularSignal {
-                    HStack(spacing: 4) {
-                        tagText(data.network)
-                        if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
-                            tagText(mode)
-                        }
-                        if data.bandText != "—" {
-                            tagText(data.bandText)
-                        }
-                        tagText(data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC"))
+                    if data.bandText != "—" {
+                        tagText(data.bandText)
                     }
-                } else {
-                    Text(data.snapshot?.formattedUplinkEvidence ?? data.statusText)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                        .lineLimit(1)
+                    tagText(data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC"))
                 }
+            } else {
+                Text(data.snapshot?.formattedUplinkEvidence ?? data.statusText)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(LiquidTokens.inkSecondary)
+                    .lineLimit(1)
             }
         }
         .padding(.horizontal, 14)
@@ -540,18 +528,9 @@ public struct DesktopOverviewView: View {
                     let style = DeviceRow.accessStyle(for: device.access)
                     Button(action: onOpenDevices) {
                         HStack(spacing: 8) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(style.iconBackground)
-                                    .frame(width: 22, height: 22)
-                                Image(systemName: device.systemSymbol)
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(style.foreground)
-                            }
-
-                            HStack(spacing: 4.5) {
+                            HStack(spacing: 5) {
                                 Text(device.name)
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(LiquidTokens.ink)
                                     .lineLimit(1)
                                     .layoutPriority(1)
@@ -577,8 +556,8 @@ public struct DesktopOverviewView: View {
                                 .frame(minWidth: 58)
                                 .background(style.iconBackground, in: Capsule())
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6.5)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 8)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -823,8 +802,8 @@ private struct OverviewTrafficHeroCard: View {
                 Spacer(minLength: 4)
 
                 HStack(spacing: 10) {
-                    legendChip(color: LiquidTokens.signal, label: L10n.t("下行", "DL"))
-                    legendChip(color: LiquidTokens.wavelength, label: L10n.t("上行", "UL"))
+                    legendChip(color: LiquidTokens.trafficDownload, label: L10n.t("下行", "DL"))
+                    legendChip(color: LiquidTokens.trafficUpload, label: L10n.t("上行", "UL"))
                 }
             }
 
@@ -833,7 +812,7 @@ private struct OverviewTrafficHeroCard: View {
                 rateReadout(
                     symbol: "arrow.down",
                     title: L10n.t("下行速率", "Download"),
-                    tint: LiquidTokens.signal,
+                    tint: LiquidTokens.trafficDownload,
                     formatted: dlFormatted,
                     peak: dlPeak
                 )
@@ -847,7 +826,7 @@ private struct OverviewTrafficHeroCard: View {
                 rateReadout(
                     symbol: "arrow.up",
                     title: L10n.t("上行速率", "Upload"),
-                    tint: LiquidTokens.wavelength,
+                    tint: LiquidTokens.trafficUpload,
                     formatted: ulFormatted,
                     peak: ulPeak
                 )
@@ -857,8 +836,8 @@ private struct OverviewTrafficHeroCard: View {
             // Interactive Dual-Series Canvas Chart
             DualThroughputChart(
                 samples: data.isLive ? samples : [],
-                downloadColor: LiquidTokens.signal,
-                uploadColor: LiquidTokens.wavelength,
+                downloadColor: LiquidTokens.trafficDownload,
+                uploadColor: LiquidTokens.trafficUpload,
                 height: 146,
                 hoveredIndex: $hoveredIndex
             )

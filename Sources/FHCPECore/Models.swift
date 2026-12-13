@@ -102,75 +102,7 @@ public struct ConnectedDevice: Identifiable, Sendable, Codable, Equatable {
     public var hostname: String?
     public var deviceType: String?
     public var onlineSeconds: TimeInterval?
-    public enum Icon: Sendable {
-        case laptop, phone, tablet, tv, gamepad, desktop, unknown
-        // General appliance categories; users can also choose an icon manually.
-        case vacuum, washer, camera, airConditioner, hood, heater, watch
-    }
-    /// Infer only from explicit categories or recognizable product families. Manufacturer
-    /// names and MAC addresses do not identify a category. Name clues take priority because
-    /// some firmware reports appliances as `Phone`.
-    public var icon: Icon {
-        Self.inferredIcon(in: [name, hostname ?? ""])
-            ?? Self.inferredIcon(in: [deviceType ?? ""])
-            ?? .unknown
-    }
 
-    private static func inferredIcon(in values: [String]) -> Icon? {
-        let lowercased = values.map { $0.lowercased() }
-        let words = lowercased.map { value in
-            value.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        }
-        // Keep the fields separate, and require whole words/phrases for English clues.
-        let phrases = words.map { " " + $0.joined(separator: " ") + " " }
-        func has(_ terms: String...) -> Bool {
-            terms.contains { term in phrases.contains { $0.contains(" " + term + " ") } }
-        }
-        func hasChinese(_ terms: String...) -> Bool {
-            terms.contains { term in lowercased.contains { $0.contains(term) } }
-        }
-        func hasProduct(_ family: String) -> Bool {
-            words.joined().contains { word in
-                word == family || (word.hasPrefix(family) && word.dropFirst(family.count).first?.isNumber == true)
-            }
-        }
-
-        if has("washer", "washing machine", "washingmachine") || hasChinese("洗衣") { return .washer }
-        if has("vacuum", "robotvacuum", "robot vacuum") || hasChinese("扫地") { return .vacuum }
-        if has("camera", "ipcamera", "ip camera", "webcam") || hasChinese("摄像") { return .camera }
-        if has("airconditioner", "air conditioner", "aircon") || hasChinese("空调") { return .airConditioner }
-        if has("rangehood", "range hood", "cooker hood", "kitchen hood") || hasChinese("油烟机", "烟机") { return .hood }
-        if has("heater", "waterheater", "water heater", "tanklessheater", "tankless heater") || hasChinese("热水器") { return .heater }
-        if has("watch", "smartwatch", "applewatch", "apple watch") || hasChinese("手表") { return .watch }
-        if hasProduct("iphone") || has("phone", "smartphone", "cellphone", "cell phone", "mobilephone", "mobile phone") || hasChinese("手机") { return .phone }
-        if hasProduct("ipad") || has("tablet") || hasChinese("平板") { return .tablet }
-        if hasProduct("macbook") || has("macbookpro", "macbookair", "laptop", "notebook") || hasChinese("笔记本") { return .laptop }
-        if hasProduct("imac") || has("mac mini", "mac pro", "mac studio", "macmini", "macpro", "macstudio", "desktop", "pc", "computer") || hasChinese("电脑") { return .desktop }
-        if has("tv", "television", "smarttv", "smart tv", "appletv", "apple tv") || hasChinese("电视") { return .tv }
-        if hasProduct("playstation") || hasProduct("xbox")
-            || has("xboxone", "xboxseriesx", "xboxseriess", "nintendo switch", "gameconsole", "game console", "gamepad", "gamecontroller")
-            || hasChinese("游戏机") { return .gamepad }
-        return nil
-    }
-
-    public var systemSymbol: String {
-        switch icon {
-        case .laptop: "laptopcomputer"
-        case .phone: "iphone"
-        case .tablet: "ipad"
-        case .tv: "tv"
-        case .gamepad: "gamecontroller"
-        case .desktop: "desktopcomputer"
-        case .watch: "applewatch"
-        case .vacuum: "fan.floor"
-        case .washer: "washer"
-        case .camera: "web.camera"
-        case .airConditioner: "air.conditioner.horizontal"
-        case .hood: "wind"
-        case .heater: "flame"
-        case .unknown: "questionmark.square.dashed"
-        }
-    }
     public init(id: String, name: String, ip: String, access: AccessKind,
                 mac: String? = nil, hostname: String? = nil, deviceType: String? = nil, onlineSeconds: TimeInterval? = nil) {
         self.id = id; self.name = name; self.ip = ip; self.access = access

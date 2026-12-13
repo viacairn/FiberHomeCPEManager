@@ -3,13 +3,11 @@ import SwiftUI
 import FHCPECore
 
 /// SwiftUI owns the selected device; AppKit owns a fixed menu while it is tracking.
-/// Polling may update the row without destroying its open icon submenu.
+/// Polling may update the row without destroying its open menu.
 struct DeviceContextMenu: NSViewRepresentable {
     let device: ConnectedDevice
-    let glyph: DeviceGlyph?
     let canReserveIP: Bool
     let onReserve: (ConnectedDevice) -> Void
-    let onGlyph: (ConnectedDevice, DeviceGlyph?) -> Void
     var isReserved = false
     var canRemoveReservation = false
     var onRemove: (ConnectedDevice) -> Void = { _ in }
@@ -17,8 +15,8 @@ struct DeviceContextMenu: NSViewRepresentable {
     func makeNSView(context: Context) -> DeviceMenuView { DeviceMenuView() }
 
     func updateNSView(_ view: DeviceMenuView, context: Context) {
-        view.configure(device: device, glyph: glyph, canReserveIP: canReserveIP,
-                       onReserve: onReserve, onGlyph: onGlyph, isReserved: isReserved,
+        view.configure(device: device, canReserveIP: canReserveIP,
+                       onReserve: onReserve, isReserved: isReserved,
                        canRemoveReservation: canRemoveReservation, onRemove: onRemove)
     }
 
@@ -30,19 +28,16 @@ struct DeviceContextMenu: NSViewRepresentable {
 @MainActor
 final class DeviceMenuView: NSView {
     private var device: ConnectedDevice?
-    private var glyph: DeviceGlyph?
     private var canReserveIP = false
     private var isReserved = false
     private var canRemoveReservation = false
     private var onRemove: ((ConnectedDevice) -> Void)?
     private var onReserve: ((ConnectedDevice) -> Void)?
-    private var onGlyph: ((ConnectedDevice, DeviceGlyph?) -> Void)?
     private var onCopy: ((String) -> Void)?
     private var activeMenu: NSMenu?
 
-    func configure(device: ConnectedDevice, glyph: DeviceGlyph?, canReserveIP: Bool,
+    func configure(device: ConnectedDevice, canReserveIP: Bool,
                    onReserve: @escaping (ConnectedDevice) -> Void,
-                   onGlyph: @escaping (ConnectedDevice, DeviceGlyph?) -> Void,
                    isReserved: Bool = false, canRemoveReservation: Bool = false,
                    onRemove: @escaping (ConnectedDevice) -> Void = { _ in },
                    onCopy: @escaping (String) -> Void = { value in
@@ -50,15 +45,15 @@ final class DeviceMenuView: NSView {
                        NSPasteboard.general.setString(value, forType: .string)
                    }) {
         if self.device?.id != device.id || self.device?.mac != device.mac { cancelTracking() }
-        self.device = device; self.glyph = glyph; self.canReserveIP = canReserveIP
-        self.onReserve = onReserve; self.onGlyph = onGlyph; self.onCopy = onCopy
+        self.device = device; self.canReserveIP = canReserveIP
+        self.onReserve = onReserve; self.onCopy = onCopy
         self.isReserved = isReserved; self.canRemoveReservation = canRemoveReservation; self.onRemove = onRemove
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         let reservedSuffix = isReserved ? L10n.t("，已绑定固定 IP", ", static IP assigned") : ""
         setAccessibilityLabel("\(device.name), \(device.ip), \(device.access.title)\(reservedSuffix)")
-        setAccessibilityHelp(L10n.t("右键复制地址、管理固定 IP 或设备图标",
-                                    "Right-click to copy address, manage static IP, or choose device icon"))
+        setAccessibilityHelp(L10n.t("右键复制地址或管理固定 IP",
+                                    "Right-click to copy address or manage static IP"))
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -91,7 +86,7 @@ final class DeviceMenuView: NSView {
     }
 
     func makeMenuSnapshot() -> NSMenu? {
-        guard let device, let onReserve, let onGlyph, let onCopy else { return nil }
+        guard let device, let onReserve, let onCopy else { return nil }
         let menu = DeviceActionMenu(title: L10n.t("设备配置", "Device Actions"))
         menu.autoenablesItems = false
         menu.append(
@@ -112,18 +107,6 @@ final class DeviceMenuView: NSView {
         menu.append(L10n.t("复制 MAC 地址", "Copy MAC Address"), symbol: "doc.on.doc", enabled: !mac.isEmpty) {
             onCopy(mac)
         }
-        menu.addItem(.separator())
-        let iconMenuTitle = L10n.t("设置图标", "Set Icon")
-        let icons = DeviceActionMenu(title: iconMenuTitle)
-        icons.autoenablesItems = false
-        for candidate in DeviceGlyph.allCases {
-            let item = icons.append(candidate.title, symbol: candidate.symbol) { onGlyph(device, candidate) }
-            item.state = glyph == candidate ? .on : .off
-        }
-        let parent = NSMenuItem(title: iconMenuTitle, action: nil, keyEquivalent: "")
-        parent.submenu = icons
-        menu.addItem(parent)
-        menu.append(L10n.t("恢复自动识别", "Reset to Auto Icon")) { onGlyph(device, nil) }
         return menu
     }
 }

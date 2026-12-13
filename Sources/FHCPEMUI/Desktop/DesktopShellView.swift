@@ -626,7 +626,7 @@ private struct ToolbarThroughputPill: View {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(LiquidTokens.signalInk)
+                        .foregroundStyle(LiquidTokens.trafficDownload)
                     Text("\(dl.value) \(dl.unit)")
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(LiquidTokens.ink)
@@ -637,7 +637,7 @@ private struct ToolbarThroughputPill: View {
                 HStack(spacing: 3) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(LiquidTokens.wavelengthInk)
+                        .foregroundStyle(LiquidTokens.trafficUpload)
                     Text("\(ul.value) \(ul.unit)")
                         .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(LiquidTokens.ink)

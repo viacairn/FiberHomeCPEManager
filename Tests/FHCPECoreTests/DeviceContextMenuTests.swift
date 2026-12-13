@@ -14,12 +14,12 @@ struct DeviceContextMenuTests {
         _ = NSApplication.shared
         let view = DeviceMenuView()
         var selected: [String] = []
-        view.configure(device: device("original"), glyph: nil, canReserveIP: true,
-                       onReserve: { selected.append($0.id) }, onGlyph: { _, _ in })
+        view.configure(device: device("original"), canReserveIP: true,
+                       onReserve: { selected.append($0.id) })
         let menu = try #require(view.makeMenuSnapshot())
         for index in 0..<30 {
-            view.configure(device: device("update-\(index)"), glyph: nil, canReserveIP: true,
-                           onReserve: { selected.append($0.id) }, onGlyph: { _, _ in })
+            view.configure(device: device("update-\(index)"), canReserveIP: true,
+                           onReserve: { selected.append($0.id) })
         }
         menu.performActionForItem(at: 0)
         #expect(selected == ["original"])
@@ -38,14 +38,14 @@ struct DeviceContextMenuTests {
             try L10n.withLanguage(language) {
                 let view = DeviceMenuView()
                 var copied: [String] = []
-                view.configure(device: device("original"), glyph: nil, canReserveIP: true,
-                               onReserve: { _ in }, onGlyph: { _, _ in }, onCopy: { copied.append($0) })
+                view.configure(device: device("original"), canReserveIP: true,
+                               onReserve: { _ in }, onCopy: { copied.append($0) })
                 let menu = try #require(view.makeMenuSnapshot())
                 var updated = device("original")
                 updated.ip = "192.0.2.11"
                 updated.mac = "02:00:00:00:00:11"
-                view.configure(device: updated, glyph: nil, canReserveIP: true,
-                               onReserve: { _ in }, onGlyph: { _, _ in }, onCopy: { copied.append($0) })
+                view.configure(device: updated, canReserveIP: true,
+                               onReserve: { _ in }, onCopy: { copied.append($0) })
                 let ipIndex = try #require(menu.items.firstIndex { $0.title == copyIPTitle })
                 let macIndex = try #require(menu.items.firstIndex { $0.title == copyMACTitle })
                 menu.performActionForItem(at: ipIndex)
@@ -66,8 +66,7 @@ struct DeviceContextMenuTests {
             try L10n.withLanguage(language) {
                 let view = DeviceMenuView()
                 let client = ConnectedDevice(id: "unknown", name: "Unknown", ip: ip, access: .wired)
-                view.configure(device: client, glyph: nil, canReserveIP: false,
-                               onReserve: { _ in }, onGlyph: { _, _ in })
+                view.configure(device: client, canReserveIP: false, onReserve: { _ in })
                 let menu = try #require(view.makeMenuSnapshot())
                 let item = try #require(menu.items.first { $0.title == copyMACTitle })
                 #expect(!item.isEnabled)
@@ -87,13 +86,12 @@ struct DeviceContextMenuTests {
             try L10n.withLanguage(language) {
                 let view = DeviceMenuView()
                 var removed: [String] = []
-                view.configure(device: device("reserved"), glyph: nil, canReserveIP: true,
-                               onReserve: { _ in }, onGlyph: { _, _ in }, isReserved: true,
+                view.configure(device: device("reserved"), canReserveIP: true,
+                               onReserve: { _ in }, isReserved: true,
                                canRemoveReservation: true, onRemove: { removed.append($0.id) })
                 let menu = try #require(view.makeMenuSnapshot())
                 #expect(menu.items.contains { $0.title == editTitle })
-                view.configure(device: device("updated"), glyph: nil, canReserveIP: true,
-                               onReserve: { _ in }, onGlyph: { _, _ in })
+                view.configure(device: device("updated"), canReserveIP: true, onReserve: { _ in })
                 let index = try #require(menu.items.firstIndex { $0.title == removeTitle })
                 menu.performActionForItem(at: index)
                 #expect(removed == ["reserved"])
@@ -104,28 +102,14 @@ struct DeviceContextMenuTests {
         }
     }
 
-    @Test func iconSubmenuRetainsItsTargetsAfterTheRowIsReleased() throws {
+    @Test func contextMenuExcludesRemovedIconConfigurationItems() throws {
         _ = NSApplication.shared
-        let cases: [(AppLanguage, String, String)] = [
-            (.zhHans, "设置图标", "恢复自动识别"),
-            (.en, "Set Icon", "Reset to Auto Icon")
-        ]
-        for (language, iconMenuTitle, resetTitle) in cases {
+        for language in [AppLanguage.zhHans, .en] {
             try L10n.withLanguage(language) {
-                var assigned: DeviceGlyph?
-                var selectedID: String?
-                var view: DeviceMenuView? = DeviceMenuView()
-                view?.configure(device: device("original"), glyph: nil, canReserveIP: true,
-                                onReserve: { _ in }, onGlyph: { selected, glyph in
-                                    selectedID = selected.id; assigned = glyph
-                                })
-                let menu = try #require(view?.makeMenuSnapshot())
-                let icons = try #require(menu.items.first { $0.title == iconMenuTitle }?.submenu)
-                #expect(menu.items.contains { $0.title == resetTitle })
-                view = nil
-                icons.performActionForItem(at: 0)
-                #expect(selectedID == "original")
-                #expect(assigned == DeviceGlyph.allCases.first)
+                let view = DeviceMenuView()
+                view.configure(device: device("client"), canReserveIP: true, onReserve: { _ in })
+                let menu = try #require(view.makeMenuSnapshot())
+                #expect(!menu.items.contains { $0.title.contains("图标") || $0.title.contains("Icon") })
             }
         }
     }

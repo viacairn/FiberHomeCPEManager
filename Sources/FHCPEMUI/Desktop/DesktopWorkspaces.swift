@@ -120,9 +120,10 @@ public struct DesktopCellularView: View {
         let carriers = data.isLive ? (data.snapshot?.carriers ?? []) : []
         let primary = carriers.first { $0.role == .primary }
         let secondaries = carriers.filter { $0.role == .secondary && $0.isPresent }
-        let caLabel = data.isLive
-            ? (data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC"))
-            : "—"
+        let scsMimo: String? = {
+            let parts = [normalizedRF(data.radio.scs), normalizedRF(data.radio.mimo)].compactMap { $0 }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }()
 
         return LiquidCard(padding: 0, spacing: 0) {
             // Top strip: 4 calibrated RF signal gauges with quality labels
@@ -147,28 +148,31 @@ public struct DesktopCellularView: View {
 
             LiquidSeparator()
 
-            // Carrier Aggregation & Serving Carrier Ribbon
+            // Carrier identity, active band & carrier aggregation (zero PCI/ARFCN duplication)
             carrierSummaryStrip(primary: primary, secondaries: secondaries)
 
             LiquidSeparator()
 
-            // Full 12-item 3GPP RF Engineering Parameter Matrix (6×2 wide, 3×4 compact)
+            // Deduplicated 10-cell 3GPP Engineering Parameter Matrix (5×2 wide, 2×5 compact)
             if compact {
                 HStack(spacing: 0) {
                     rfMatrixCell("TAC", data.radio.tac, mono: true)
                     rfVerticalRule
                     rfMatrixCell(data.isNR ? "NCI" : "Cell ID", data.radio.cell.map(FieldFormat.hex), mono: true)
-                    rfVerticalRule
-                    rfMatrixCell("PCI", data.radio.pci, mono: true)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 LiquidSeparator()
                 HStack(spacing: 0) {
-                    rfMatrixCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
+                    rfMatrixCell("PCI", data.radio.pci, mono: true)
                     rfVerticalRule
+                    rfMatrixCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                LiquidSeparator()
+                HStack(spacing: 0) {
                     rfMatrixCell(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power), mono: true)
                     rfVerticalRule
-                    rfMatrixCell(L10n.t("载波聚合", "Carrier"), caLabel, mono: false)
+                    rfMatrixCell("SCS / MIMO", scsMimo, mono: true)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 LiquidSeparator()
@@ -176,17 +180,13 @@ public struct DesktopCellularView: View {
                     rfMatrixCell("CQI", data.radio.cqi, mono: true)
                     rfVerticalRule
                     rfMatrixCell("QCI", data.radio.qci, mono: true)
-                    rfVerticalRule
-                    rfMatrixCell(L10n.t("上行签约", "UL AMBR"), RadioFormatting.formatAmbr(data.radio.ulAmbrKbps), mono: false)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 LiquidSeparator()
                 HStack(spacing: 0) {
+                    rfMatrixCell(L10n.t("上行签约", "UL AMBR"), RadioFormatting.formatAmbr(data.radio.ulAmbrKbps), mono: false)
+                    rfVerticalRule
                     rfMatrixCell(L10n.t("下行签约", "DL AMBR"), RadioFormatting.formatAmbr(data.radio.dlAmbrKbps), mono: false)
-                    rfVerticalRule
-                    rfMatrixCell("SCS", normalizedRF(data.radio.scs), mono: true)
-                    rfVerticalRule
-                    rfMatrixCell("MIMO", normalizedRF(data.radio.mimo), mono: true)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -200,8 +200,6 @@ public struct DesktopCellularView: View {
                     rfMatrixCell(data.isNR ? "NR-ARFCN" : "EARFCN", data.radio.arfcn, mono: true)
                     rfVerticalRule
                     rfMatrixCell(L10n.t("发射功率", "TX Power"), FieldFormat.dbm(data.radio.power), mono: true)
-                    rfVerticalRule
-                    rfMatrixCell(L10n.t("载波聚合", "Carrier"), caLabel, mono: false)
                 }
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -216,9 +214,7 @@ public struct DesktopCellularView: View {
                     rfVerticalRule
                     rfMatrixCell(L10n.t("下行签约", "DL AMBR"), RadioFormatting.formatAmbr(data.radio.dlAmbrKbps), mono: false)
                     rfVerticalRule
-                    rfMatrixCell("SCS", normalizedRF(data.radio.scs), mono: true)
-                    rfVerticalRule
-                    rfMatrixCell("MIMO", normalizedRF(data.radio.mimo), mono: true)
+                    rfMatrixCell("SCS / MIMO", scsMimo, mono: true)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -262,63 +258,57 @@ public struct DesktopCellularView: View {
 
     private func carrierSummaryStrip(primary: CarrierComponent?, secondaries: [CarrierComponent]) -> some View {
         let plmn = data.radio.plmn ?? data.snapshot?.plmn
+        let primaryBand = primary?.band.map { RadioFormatting.uppercaseBand($0, tech: data.snapshot?.activeTech) }
+            ?? (data.bandText == "—" ? nil : data.bandText)
+        let sccBands = secondaries.compactMap { c in
+            c.band.map { RadioFormatting.uppercaseBand($0, tech: data.snapshot?.activeTech) }
+        }
         return HStack(spacing: 8) {
-            LiquidBadge(
-                data.isLive ? (data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC")) : "—",
-                tone: secondaries.isEmpty ? .neutral : .signal,
-                compact: true
-            )
             if data.isLive {
-                carrierInlineSummary(primary: primary, secondaries: secondaries)
+                if let plmn, !plmn.isEmpty, plmn != "—" {
+                    Text(CarrierMapper.displayName(for: plmn))
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(LiquidTokens.ink)
+                        .lineLimit(1)
+                    Text("PLMN \(plmn)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
+                        .lineLimit(1)
+                }
+                if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
+                    LiquidBadge("\(data.network) \(mode)", tone: .signal, compact: true)
+                } else if !data.network.isEmpty, data.network != "—" {
+                    LiquidBadge(data.network, tone: .signal, compact: true)
+                }
+                if let primaryBand {
+                    LiquidBadge(primaryBand, tone: .neutral, compact: true)
+                }
             } else {
                 Text(L10n.t("设备未连接", "Device disconnected"))
                     .font(.system(size: 11))
                     .foregroundStyle(LiquidTokens.inkTertiary)
             }
             Spacer(minLength: 4)
-            if data.isLive, let plmn, !plmn.isEmpty, plmn != "—" {
-                HStack(spacing: 5) {
-                    Text(CarrierMapper.displayName(for: plmn))
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                    Text("PLMN \(plmn)")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(LiquidTokens.inkTertiary)
-                    if data.isNR, let mode = data.snapshot?.nrMode, !mode.isEmpty {
-                        LiquidBadge("\(data.network) \(mode)", tone: .signal, compact: true)
+            if data.isLive {
+                HStack(spacing: 6) {
+                    LiquidBadge(
+                        data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC"),
+                        tone: secondaries.isEmpty ? .neutral : .signal,
+                        compact: true
+                    )
+                    if !secondaries.isEmpty {
+                        Text(sccBands.isEmpty ? "+\(secondaries.count) SCC" : "SCC \(sccBands.joined(separator: " + "))")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(LiquidTokens.inkSecondary)
+                            .lineLimit(1)
                     }
                 }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(LiquidTokens.well.opacity(0.32))
+        .background(LiquidTokens.well.opacity(0.45))
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder private func carrierInlineSummary(primary: CarrierComponent?, secondaries: [CarrierComponent]) -> some View {
-        if let primary {
-            let band = primary.band.map { RadioFormatting.uppercaseBand($0, tech: data.snapshot?.activeTech) } ?? "—"
-            let pci = primary.pci.map { "PCI \($0)" } ?? "—"
-            let arfcn = primary.arfcn.map { "ARFCN \($0)" } ?? "—"
-            Text("PCC \(band) · \(pci) · \(arfcn)")
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(LiquidTokens.ink)
-                .lineLimit(1)
-        } else {
-            let band = data.bandText == "—" ? nil : data.bandText
-            let parts = [data.network, band, data.radio.pci.map { "PCI \($0)" }, data.radio.arfcn.map { "ARFCN \($0)" }].compactMap { $0 }
-            Text(parts.isEmpty ? "—" : parts.joined(separator: " · "))
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(LiquidTokens.ink)
-                .lineLimit(1)
-        }
-        if !secondaries.isEmpty {
-            Text("+\(secondaries.count) SCC")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundStyle(LiquidTokens.inkSecondary)
-                .lineLimit(1)
-        }
     }
 
     private func compactRFCell(_ label: String, _ value: String?, fraction: Double, quality: (level: Int, tint: Color)) -> some View {
@@ -498,14 +488,14 @@ public struct DesktopCellularView: View {
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(selectedCell == nil ? L10n.t("当前服务小区", "Serving Cell") : L10n.t("已选锁定目标", "Selected Target"))
+                    Text(selectedCell == nil ? L10n.t("快捷锁定", "Quick Lock") : L10n.t("已选锁定目标", "Selected Target"))
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(LiquidTokens.inkTertiary)
                     if let target {
-                        Text("\(target.tech.title) · \(RadioFormatting.uppercaseBand(target.band, tech: target.tech)) · PCI \(target.pci) · ARFCN \(target.channel ?? "—")")
+                        Text("\(RadioFormatting.uppercaseBand(target.band, tech: target.tech)) · PCI \(target.pci)")
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(LiquidTokens.ink)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(1)
                     } else {
                         Text(L10n.t("暂无可锁定小区", "No lockable cell"))
                             .font(.system(size: 11.5))
@@ -764,8 +754,6 @@ public struct DesktopDevicesView: View {
     @State private var sortColumn: SortColumn?
     @State private var sortAscending = true
     @State private var inspectorVisible = true
-    @State private var glyphs = DeviceGlyphStore()
-    @State private var glyphEntries: [String: DeviceGlyph] = [:]
     @State private var editingDevice: ConnectedDevice?
     @State private var removingReservation = false
     @Environment(\.appNotices) private var notices
@@ -814,9 +802,9 @@ public struct DesktopDevicesView: View {
         let currentSelected = filteredDevices.first { $0.id == selectedDeviceID } ?? filteredDevices.first
         GeometryReader { geo in
             let showInspector = inspectorVisible && model.data.isLive
-            let inspectorWidth: CGFloat = geo.size.width < 760 ? 220 : 252
+            let inspectorWidth: CGFloat = geo.size.width < 760 ? 236 : 272
             let tableWidth = geo.size.width - 32 - (showInspector ? inspectorWidth + 12 : 0)
-            let compactTable = tableWidth < 470
+            let compactTable = tableWidth < 460
 
             VStack(spacing: 10) {
                 // Filter & Search bar
@@ -851,13 +839,13 @@ public struct DesktopDevicesView: View {
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .buttonStyle(LiquidButtonStyle(.glass, size: .icon, pill: true))
-                        .help(inspectorVisible ? L10n.t("隐藏设备详情", "Hide Inspector") : L10n.t("显示设备详情", "Show Inspector"))
-                        .accessibilityLabel(inspectorVisible ? L10n.t("隐藏设备详情", "Hide Inspector") : L10n.t("显示设备详情", "Show Inspector"))
+                        .help(inspectorVisible ? L10n.t("隐藏设备详情", "Hide Details") : L10n.t("显示设备详情", "Show Details"))
+                        .accessibilityLabel(inspectorVisible ? L10n.t("隐藏设备详情", "Hide Details") : L10n.t("显示设备详情", "Show Details"))
                     }
                 }
                 .padding(.horizontal, 16)
 
-                // Master List + Inspector Split
+                // Master Single-Line List + Right Device Details Panel
                 if !model.data.isLive {
                     LiquidEmptyState(
                         symbol: "wifi.slash",
@@ -869,21 +857,18 @@ public struct DesktopDevicesView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     HStack(alignment: .top, spacing: 12) {
-                        // Client Table Card
+                        // Single-Line Client Table Card
                         LiquidCard(padding: 0, spacing: 0, fillHeight: true) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 sortHeader(L10n.t("终端设备", "Device"), column: .name, alignment: .leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                sortHeader("IP / MAC", column: .ip, alignment: .leading)
-                                    .frame(width: compactTable ? 114 : 128, alignment: .leading)
-                                if compactTable {
-                                    sortHeader(L10n.t("接入 / 在线", "Link"), column: .link, alignment: .trailing)
-                                        .frame(width: 68, alignment: .trailing)
-                                } else {
-                                    sortHeader(L10n.t("接入", "Link"), column: .link, alignment: .center)
-                                        .frame(width: 66, alignment: .center)
+                                sortHeader(L10n.t("IP 地址", "IP Address"), column: .ip, alignment: .leading)
+                                    .frame(width: 112, alignment: .leading)
+                                sortHeader(L10n.t("接入", "Link"), column: .link, alignment: .center)
+                                    .frame(width: 72, alignment: .center)
+                                if !compactTable {
                                     sortHeader(L10n.t("在线时长", "Online"), column: .online, alignment: .trailing)
-                                        .frame(width: 56, alignment: .trailing)
+                                        .frame(width: 58, alignment: .trailing)
                                 }
                             }
                             .padding(.horizontal, 14)
@@ -915,7 +900,7 @@ public struct DesktopDevicesView: View {
                                                                         isHovering: isHovering)
                                             }
                                             if device.id != filteredDevices.last?.id {
-                                                LiquidSeparator(leadingInset: 48, trailingInset: 10)
+                                                LiquidSeparator(leadingInset: 10, trailingInset: 10)
                                             }
                                         }
                                     }
@@ -926,7 +911,7 @@ public struct DesktopDevicesView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        // Right Inspector Pane
+                        // Right Device Details & Static IP Pane
                         if showInspector {
                             deviceInspector(for: currentSelected)
                                 .frame(width: inspectorWidth)
@@ -938,7 +923,6 @@ public struct DesktopDevicesView: View {
                 }
             }
         }
-        .onAppear { glyphEntries = glyphs.all() }
         .sheet(item: $editingDevice) { device in
             DHCPReservationEditor(
                 device: device,
@@ -970,115 +954,62 @@ public struct DesktopDevicesView: View {
         .buttonStyle(.plain)
     }
 
+    /// Strictly single-line client list row with zero icons; full details open in the right pane.
     private func desktopDeviceRowContent(_ device: ConnectedDevice, compactTable: Bool,
                                          isSelected: Bool, isHovering: Bool) -> some View {
         let reserved = reservation(for: device) != nil
         let style = DeviceRow.accessStyle(for: device.access)
-        let symbol = glyphs.glyph(for: device, in: glyphEntries)?.symbol ?? device.systemSymbol
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
         return Button {
             selectedDeviceID = device.id
+            if !inspectorVisible { inspectorVisible = true }
         } label: {
-            HStack(spacing: 6) {
-                HStack(spacing: 9) {
-                    ZStack(alignment: .bottomTrailing) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(style.iconBackground)
-                                .frame(width: 29, height: 29)
-                            Image(systemName: symbol)
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(style.foreground)
-                        }
-                        if compactTable && reserved {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 7.5, weight: .bold))
-                                .foregroundStyle(LiquidTokens.signalForeground)
-                                .padding(2.5)
-                                .background(LiquidTokens.signal, in: Circle())
-                                .offset(x: 3, y: 3)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        HStack(spacing: 5) {
-                            Text(device.name)
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(LiquidTokens.ink)
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            if !compactTable && reserved {
-                                LiquidBadge(L10n.t("固定 IP", "Static"), tone: .signal, symbol: "pin.fill", compact: true)
-                            }
-                        }
-                        if let host = device.hostname, !host.isEmpty, host != device.name {
-                            Text(host)
-                                .font(.system(size: 10, weight: .regular))
-                                .foregroundStyle(LiquidTokens.inkTertiary)
-                                .lineLimit(1)
-                        }
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(device.name)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.ink)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if reserved {
+                        LiquidBadge(L10n.t("固定", "Static"), tone: .signal, compact: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 1.5) {
-                    Text(device.ip)
-                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(LiquidTokens.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    if let mac = device.mac, !mac.isEmpty {
-                        Text(mac.uppercased())
-                            .font(.system(size: 9.5, weight: .regular, design: .monospaced))
-                            .foregroundStyle(LiquidTokens.inkTertiary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
-                    }
-                }
-                .frame(width: compactTable ? 114 : 128, alignment: .leading)
+                Text(device.ip)
+                    .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(LiquidTokens.inkSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(width: 112, alignment: .leading)
 
-                if compactTable {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        LiquidBadge(DeviceRow.accessTitle(for: device.access), tone: style.badgeTone, compact: true)
-                        Text(DeviceRow.onlineText(device.onlineSeconds) ?? "—")
-                            .font(.system(size: 10, weight: .medium).monospacedDigit())
-                            .foregroundStyle(LiquidTokens.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    .frame(width: 68, alignment: .trailing)
-                } else {
-                    LiquidBadge(DeviceRow.accessTitle(for: device.access), tone: style.badgeTone, compact: true)
-                        .frame(width: 66, alignment: .center)
+                LiquidBadge(DeviceRow.accessTitle(for: device.access), tone: style.badgeTone, compact: true)
+                    .frame(width: 72, alignment: .center)
 
+                if !compactTable {
                     Text(DeviceRow.onlineText(device.onlineSeconds) ?? "—")
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(LiquidTokens.inkSecondary)
                         .lineLimit(1)
-                        .frame(width: 56, alignment: .trailing)
+                        .frame(width: 58, alignment: .trailing)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 9)
+            .frame(height: 36)
             .background(isSelected ? LiquidTokens.signalFill : (isHovering ? LiquidTokens.cardHover : .clear), in: shape)
             .overlay(shape.strokeBorder(isSelected ? LiquidTokens.signalBorder : .clear, lineWidth: 0.75))
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            selectedDeviceID = device.id
-            inspectorVisible = true
-        })
         .contextMenu {
             Button(L10n.t("复制 IP 地址", "Copy IP Address")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(device.ip, forType: .string)
-                notices?.show(L10n.t("已复制 \(device.ip)", "Copied \(device.ip)"), tone: .info)
+                copyText(device.ip)
             }
             if let mac = device.mac?.trimmingCharacters(in: .whitespacesAndNewlines), !mac.isEmpty {
                 Button(L10n.t("复制 MAC 地址", "Copy MAC Address")) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(mac.uppercased(), forType: .string)
-                    notices?.show(L10n.t("已复制 \(mac.uppercased())", "Copied \(mac.uppercased())"), tone: .info)
+                    copyText(mac.uppercased())
                 }
                 Divider()
                 Button(reserved ? L10n.t("修改固定 IP…", "Edit Static IP…") : L10n.t("设置固定 IP…", "Assign Static IP…")) {
@@ -1090,108 +1021,93 @@ public struct DesktopDevicesView: View {
                     }
                 }
             }
-            Divider()
-            Menu(L10n.t("设置图标", "Set Icon")) {
-                ForEach(DeviceGlyph.allCases, id: \.self) { g in
-                    Button {
-                        glyphs.assign(g, to: device)
-                        glyphEntries = glyphs.all()
-                    } label: {
-                        Label(g.title, systemImage: g.symbol)
-                    }
-                }
-            }
-            if glyphs.glyph(for: device, in: glyphEntries) != nil {
-                Button(L10n.t("恢复自动识别", "Reset to Auto Icon")) {
-                    glyphs.assign(nil, to: device)
-                    glyphEntries = glyphs.all()
-                }
-            }
         }
     }
 
     @ViewBuilder private func deviceInspector(for device: ConnectedDevice?) -> some View {
         if let device {
             let style = DeviceRow.accessStyle(for: device.access)
-            let customGlyph = glyphs.glyph(for: device, in: glyphEntries)
-            let symbol = customGlyph?.symbol ?? device.systemSymbol
             let existing = reservation(for: device)
             let normalizedMAC = device.mac?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let hostname = device.hostname?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let deviceType = device.deviceType?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let canReserve = model.reserveIP != nil && !normalizedMAC.isEmpty
 
             LiquidCard(padding: 0, spacing: 0, fillHeight: true) {
                 ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 11) {
-                        HStack(spacing: 10) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(style.iconBackground)
-                                    .frame(width: 40, height: 40)
-                                Image(systemName: symbol)
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(style.foreground)
-                            }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(device.name)
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(LiquidTokens.ink)
-                                    .lineLimit(2)
-                                LiquidBadge(DeviceRow.accessTitle(for: device.access), tone: style.badgeTone, compact: true)
-                            }
-                        }
-
-                        LiquidSeparator()
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let host = device.hostname, !host.isEmpty, host != device.name {
-                                inspectorRow(L10n.t("主机名", "Host"), host, copyable: true)
-                            }
-                            inspectorRow(L10n.t("IP 地址", "IP Address"), device.ip, copyable: true)
-                            inspectorRow("MAC", normalizedMAC.isEmpty ? "—" : normalizedMAC.uppercased(), copyable: !normalizedMAC.isEmpty)
-                            inspectorRow(L10n.t("在线时长", "Online Time"), DeviceRow.onlineText(device.onlineSeconds) ?? "—")
-                            inspectorRow(L10n.t("DHCP 绑定", "Static IP"), existing?.ip ?? L10n.t("动态分配", "Dynamic"))
-                        }
-
-                        LiquidSeparator()
-
-                        // Quick icon glyph customizer
+                    VStack(alignment: .leading, spacing: 12) {
+                        // Header: Title + Access / Static IP badges (no icons)
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(L10n.t("自定义设备图标", "Device Icon"))
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(LiquidTokens.inkSecondary)
-                                Spacer()
-                                if customGlyph != nil {
-                                    Button(L10n.t("恢复自动", "Auto")) {
-                                        glyphs.assign(nil, to: device)
-                                        glyphEntries = glyphs.all()
-                                    }
-                                    .buttonStyle(LiquidButtonStyle(.ghost, size: .xs, pill: true))
-                                }
-                            }
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 5) {
-                                ForEach(DeviceGlyph.allCases, id: \.self) { g in
-                                    let active = customGlyph == g
-                                    Button {
-                                        glyphs.assign(active ? nil : g, to: device)
-                                        glyphEntries = glyphs.all()
-                                    } label: {
-                                        Image(systemName: g.symbol)
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundStyle(active ? LiquidTokens.signalInk : LiquidTokens.inkSecondary)
-                                            .frame(maxWidth: .infinity)
-                                            .frame(height: 27)
-                                            .background(active ? LiquidTokens.signalFill : LiquidTokens.well.opacity(0.6),
-                                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                                .strokeBorder(active ? LiquidTokens.signalBorder : .clear, lineWidth: 0.85))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help(g.title)
+                            Text(device.name)
+                                .font(.system(size: 14.5, weight: .bold))
+                                .foregroundStyle(LiquidTokens.ink)
+                                .lineLimit(2)
+                                .textSelection(.enabled)
+                            HStack(spacing: 6) {
+                                LiquidBadge(DeviceRow.accessTitle(for: device.access), tone: style.badgeTone, compact: true)
+                                if existing != nil {
+                                    LiquidBadge(L10n.t("固定 IP", "Static IP"), tone: .signal, compact: true)
+                                } else {
+                                    LiquidBadge(L10n.t("动态 DHCP", "Dynamic DHCP"), tone: .neutral, compact: true)
                                 }
                             }
                         }
 
+                        LiquidSeparator()
+
+                        // Complete Device Metadata Details
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L10n.t("设备详细信息", "Device Details"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(LiquidTokens.inkTertiary)
+
+                            VStack(spacing: 0) {
+                                inspectorRow(L10n.t("IP 地址", "IP Address"), device.ip, mono: true, copyable: true)
+                                LiquidSeparator(leadingInset: 8, trailingInset: 8)
+                                inspectorRow(L10n.t("MAC 地址", "MAC Address"),
+                                             normalizedMAC.isEmpty ? "—" : normalizedMAC.uppercased(),
+                                             mono: true,
+                                             copyable: !normalizedMAC.isEmpty)
+                                LiquidSeparator(leadingInset: 8, trailingInset: 8)
+                                inspectorRow(L10n.t("主机名", "Hostname"),
+                                             hostname.isEmpty ? "—" : hostname,
+                                             mono: !hostname.isEmpty,
+                                             copyable: !hostname.isEmpty)
+                                LiquidSeparator(leadingInset: 8, trailingInset: 8)
+                                inspectorRow(L10n.t("接入方式", "Connection"), detailedAccessTitle(for: device.access))
+                                LiquidSeparator(leadingInset: 8, trailingInset: 8)
+                                inspectorRow(L10n.t("在线时长", "Online Time"), DeviceRow.onlineText(device.onlineSeconds) ?? "—")
+                                if !deviceType.isEmpty {
+                                    LiquidSeparator(leadingInset: 8, trailingInset: 8)
+                                    inspectorRow(L10n.t("上报类型", "Reported Type"), deviceType)
+                                }
+                                LiquidSeparator(leadingInset: 8, trailingInset: 8)
+                                inspectorRow(L10n.t("DHCP 绑定", "DHCP Binding"),
+                                             existing?.ip ?? L10n.t("未绑定（动态）", "Dynamic"),
+                                             mono: existing != nil)
+                            }
+                            .background(LiquidTokens.well.opacity(0.42), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+                        }
+
+                        // Quick Copy Actions
+                        HStack(spacing: 6) {
+                            Button { copyText(device.ip) } label: {
+                                Label(L10n.t("复制 IP", "Copy IP"), systemImage: "doc.on.doc")
+                            }
+                            .buttonStyle(LiquidButtonStyle(.secondary, size: .xs, fullWidth: true, pill: true))
+                            .disabled(device.ip.isEmpty || device.ip == "—")
+
+                            Button { copyText(normalizedMAC.uppercased()) } label: {
+                                Label(L10n.t("复制 MAC", "Copy MAC"), systemImage: "doc.on.doc")
+                            }
+                            .buttonStyle(LiquidButtonStyle(.secondary, size: .xs, fullWidth: true, pill: true))
+                            .disabled(normalizedMAC.isEmpty)
+                        }
+
+                        LiquidSeparator()
+
+                        // Static IP Management Actions
                         VStack(spacing: 6) {
                             Button(existing == nil ? L10n.t("设为固定 IP…", "Assign Static IP…") : L10n.t("修改固定 IP…", "Edit Static IP…")) {
                                 editingDevice = device
@@ -1207,9 +1123,8 @@ public struct DesktopDevicesView: View {
                                 .disabled(removingReservation || model.removeReservation == nil)
                             }
                         }
-                        .padding(.top, 2)
                     }
-                    .padding(13)
+                    .padding(14)
                 }
                 .scrollIndicators(.automatic)
             }
@@ -1218,31 +1133,44 @@ public struct DesktopDevicesView: View {
                 LiquidEmptyState(
                     symbol: "sidebar.right",
                     title: L10n.t("选择设备查看详情", "Select a Device"),
-                    subtitle: L10n.t("点击左侧任意终端查看 MAC、定制图标或配置静态 IP。", "Click a client to inspect details, customize icons, or assign a static IP.")
+                    subtitle: L10n.t("点击左侧任意终端查看 MAC、主机名、连接状态或配置固定 IP。", "Click a client on the left to inspect its MAC, hostname, connection details, or assign a static IP.")
                 )
             }
         }
     }
 
-    private func inspectorRow(_ label: String, _ value: String, copyable: Bool = false) -> some View {
-        HStack(spacing: 4) {
+    private func detailedAccessTitle(for access: AccessKind) -> String {
+        switch access {
+        case .wifi5G: L10n.t("5 GHz Wi-Fi", "5 GHz Wi-Fi")
+        case .wifi24G: L10n.t("2.4 GHz Wi-Fi", "2.4 GHz Wi-Fi")
+        case .wired: L10n.t("有线以太网", "Wired Ethernet")
+        case .unknown: access.title
+        }
+    }
+
+    private func copyText(_ value: String) {
+        guard !value.isEmpty, value != "—" else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        notices?.show(L10n.t("已复制 \(value)", "Copied \(value)"), tone: .info)
+    }
+
+    private func inspectorRow(_ label: String, _ value: String, mono: Bool = false, copyable: Bool = false) -> some View {
+        HStack(spacing: 6) {
             Text(label)
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(LiquidTokens.inkSecondary)
                 .lineLimit(1)
             Spacer(minLength: 4)
             Text(value)
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(LiquidTokens.ink)
+                .font(mono ? .system(size: 10.5, weight: .semibold, design: .monospaced)
+                           : .system(size: 10.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(value == "—" ? LiquidTokens.inkTertiary : LiquidTokens.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.78)
                 .textSelection(.enabled)
             if copyable {
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(value, forType: .string)
-                    notices?.show(L10n.t("已复制 \(value)", "Copied \(value)"), tone: .info)
-                } label: {
+                Button { copyText(value) } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.system(size: 9.5))
                         .foregroundStyle(LiquidTokens.inkTertiary)
@@ -1251,6 +1179,8 @@ public struct DesktopDevicesView: View {
                 .accessibilityLabel(L10n.t("复制 \(label)", "Copy \(label)"))
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 
     private func reservation(for device: ConnectedDevice) -> DHCPReservation? {

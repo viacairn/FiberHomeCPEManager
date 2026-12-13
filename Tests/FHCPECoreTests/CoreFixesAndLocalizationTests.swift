@@ -581,10 +581,6 @@ struct LocalizationTests {
                 L10n.withLanguage(.en) { PasswordInputIssue.empty.message }
             ),
             (
-                L10n.withLanguage(.zhHans) { DeviceGlyph.router.title },
-                L10n.withLanguage(.en) { DeviceGlyph.router.title }
-            ),
-            (
                 L10n.withLanguage(.zhHans) { wan.title },
                 L10n.withLanguage(.en) { wan.title }
             ),
