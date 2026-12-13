@@ -87,7 +87,7 @@ public struct DesktopShellView: View {
             }
         }
         .sheet(isPresented: $model.desktopSettingsPresented) {
-            DesktopSettingsSheet(model: model, initialRoute: model.desktopSettingsRoute)
+            DesktopSettingsSheet(model: model)
                 .environment(\.appNotices, model.notices)
                 .environment(\.fhcpemLanguage, activeLanguage)
                 .environment(\.fhcpemTheme, activeTheme)

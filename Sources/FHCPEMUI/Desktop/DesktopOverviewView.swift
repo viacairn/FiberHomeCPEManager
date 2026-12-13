@@ -62,56 +62,86 @@ public struct DesktopOverviewView: View {
     public var body: some View {
         GeometryReader { geo in
             let compact = geo.size.width < 760
-            ScrollView(.vertical) {
+            let fitsFlat = !compact && geo.size.height >= 540
+
+            if fitsFlat {
                 VStack(spacing: 10) {
-                    // Band 1: Unified Carrier + Dual-WAN + Live Pulse Ribbon
-                    unifiedLinkRibbon(compact: compact)
+                    // Band 1: Unified Carrier & Active Link Ribbon
+                    unifiedLinkRibbon(compact: false)
 
-                    // Band 2: Interactive Live Traffic Graph + Data Usage & Signal Quality
-                    if compact {
+                    // Band 2: Interactive 90s Live Traffic Graph + Data Usage & Signal Quality
+                    HStack(alignment: .top, spacing: 10) {
+                        OverviewTrafficHeroCard(model: model, chartHeight: 144, flexibleChart: false)
+                            .frame(maxWidth: .infinity)
                         VStack(spacing: 10) {
-                            OverviewTrafficHeroCard(model: model)
-                            HStack(alignment: .top, spacing: 10) {
-                                dataUsageCard
-                                signalQualityCard
-                            }
-                            .fixedSize(horizontal: false, vertical: true)
+                            dataUsageCard
+                            signalQualityCard
                         }
-                    } else {
-                        HStack(alignment: .top, spacing: 10) {
-                            OverviewTrafficHeroCard(model: model)
-                                .frame(maxWidth: .infinity)
-                            VStack(spacing: 10) {
-                                dataUsageCard
-                                signalQualityCard
-                            }
-                            .frame(width: min(312, max(268, geo.size.width * 0.34)))
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: min(312, max(268, geo.size.width * 0.34)))
                     }
+                    .fixedSize(horizontal: false, vertical: true)
 
-                    // Band 3: Live Activity Deck (LAN Clients + Recent SMS)
-                    if compact {
-                        VStack(spacing: 10) {
-                            clientsActivityCard
-                            recentSMSCard
-                        }
-                    } else {
-                        HStack(alignment: .top, spacing: 10) {
-                            clientsActivityCard
-                                .frame(maxWidth: .infinity)
-                            recentSMSCard
-                                .frame(maxWidth: .infinity)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
+                    // Band 3: Live Activity Deck — fills remaining height down to exact 12pt bottom edge
+                    HStack(alignment: .top, spacing: 10) {
+                        clientsActivityCard
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        recentSMSCard
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    .frame(maxHeight: .infinity)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 0)
                 .padding(.bottom, 12)
-                .frame(minHeight: geo.size.height, alignment: .top)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            } else {
+                ScrollView(.vertical) {
+                    VStack(spacing: 10) {
+                        unifiedLinkRibbon(compact: compact)
+
+                        if compact {
+                            VStack(spacing: 10) {
+                                OverviewTrafficHeroCard(model: model, chartHeight: 136, flexibleChart: false)
+                                HStack(alignment: .top, spacing: 10) {
+                                    dataUsageCard
+                                    signalQualityCard
+                                }
+                                .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else {
+                            HStack(alignment: .top, spacing: 10) {
+                                OverviewTrafficHeroCard(model: model, chartHeight: 136, flexibleChart: false)
+                                    .frame(maxWidth: .infinity)
+                                VStack(spacing: 10) {
+                                    dataUsageCard
+                                    signalQualityCard
+                                }
+                                .frame(width: min(312, max(268, geo.size.width * 0.34)))
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        if compact {
+                            VStack(spacing: 10) {
+                                clientsActivityCard
+                                recentSMSCard
+                            }
+                        } else {
+                            HStack(alignment: .top, spacing: 10) {
+                                clientsActivityCard
+                                    .frame(maxWidth: .infinity)
+                                recentSMSCard
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 0)
+                    .padding(.bottom, 12)
+                }
+                .scrollIndicators(.automatic)
             }
-            .scrollIndicators(.automatic)
         }
     }
 
@@ -499,6 +529,7 @@ public struct DesktopOverviewView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Spacer(minLength: 0)
             }
         }
     }
@@ -687,6 +718,8 @@ public struct DesktopOverviewView: View {
 /// so 3-second throughput updates re-render ONLY the traffic chart and live rate numbers.
 private struct OverviewTrafficHeroCard: View {
     let model: ShellModel
+    var chartHeight: CGFloat = 144
+    var flexibleChart: Bool = false
     @State private var hoveredIndex: Int?
 
     var body: some View {
@@ -778,7 +811,8 @@ private struct OverviewTrafficHeroCard: View {
                 samples: data.isLive ? samples : [],
                 downloadColor: LiquidTokens.trafficDownload,
                 uploadColor: LiquidTokens.trafficUpload,
-                height: 130,
+                height: chartHeight,
+                flexibleHeight: flexibleChart,
                 maxSamples: ShellModel.maxThroughputSamples,
                 windowSeconds: ShellModel.throughputWindowSeconds,
                 hoveredIndex: $hoveredIndex

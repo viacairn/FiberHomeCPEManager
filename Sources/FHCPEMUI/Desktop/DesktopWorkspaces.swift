@@ -51,61 +51,98 @@ public struct DesktopCellularView: View {
     public var body: some View {
         GeometryReader { geo in
             let compact = geo.size.width < 760
-            ScrollView(.vertical) {
-                VStack(spacing: 8) {
-                    // Row 1 (Full Width): Unified Live RF Gauges & 6×2 3GPP Engineering Matrix
-                    rfAndCarrierRibbon(compact: compact)
+            let fitsFlat = !compact && geo.size.height >= 515
 
-                    // Row 2: Serving & Neighbor Cells | Cell Locking
-                    if compact {
-                        cellsCard
-                        cellLockCard
-                    } else {
-                        HStack(alignment: .top, spacing: 9) {
-                            cellsCard
-                                .frame(maxWidth: .infinity)
-                            cellLockCard
-                                .frame(maxWidth: .infinity)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
+            if fitsFlat {
+                VStack(spacing: 10) {
+                    // Row 1 (Full Width): Unified Live RF Gauges & 6×2 3GPP Engineering Matrix
+                    rfAndCarrierRibbon(compact: false)
+
+                    // Row 2: Serving & Neighbor Cells | Cell Locking (expands cleanly so bottom edge aligns at exact 12pt)
+                    HStack(alignment: .top, spacing: 10) {
+                        cellsCard(scrollable: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        cellLockCard(scrollable: true)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
+                    .frame(maxHeight: .infinity)
 
                     // Row 3: Mobile Network & Antenna | Band Lock Matrix
-                    if compact {
+                    HStack(alignment: .top, spacing: 10) {
                         MobileNetworkSection(
                             state: model.data.isLive ? model.mobileNetwork : nil,
                             busy: model.settingsBusy,
                             embeddedHeader: true,
-                            fillHeight: false,
+                            fillHeight: true,
                             onSetAirplane: model.setAirplaneMode,
                             onSetCellular: model.setCellularData,
                             onSaveAntenna: model.saveAntenna
                         )
+                        .frame(width: 268)
+
                         bandLockCard
-                    } else {
-                        HStack(alignment: .top, spacing: 9) {
+                            .frame(maxWidth: .infinity)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 0)
+                .padding(.bottom, 12)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+            } else {
+                ScrollView(.vertical) {
+                    VStack(spacing: 10) {
+                        rfAndCarrierRibbon(compact: compact)
+
+                        if compact {
+                            cellsCard(scrollable: false)
+                            cellLockCard(scrollable: false)
+                        } else {
+                            HStack(alignment: .top, spacing: 10) {
+                                cellsCard(scrollable: false)
+                                    .frame(maxWidth: .infinity)
+                                cellLockCard(scrollable: false)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        if compact {
                             MobileNetworkSection(
                                 state: model.data.isLive ? model.mobileNetwork : nil,
                                 busy: model.settingsBusy,
                                 embeddedHeader: true,
-                                fillHeight: true,
+                                fillHeight: false,
                                 onSetAirplane: model.setAirplaneMode,
                                 onSetCellular: model.setCellularData,
                                 onSaveAntenna: model.saveAntenna
                             )
-                            .frame(width: 268)
-
                             bandLockCard
-                                .frame(maxWidth: .infinity)
+                        } else {
+                            HStack(alignment: .top, spacing: 10) {
+                                MobileNetworkSection(
+                                    state: model.data.isLive ? model.mobileNetwork : nil,
+                                    busy: model.settingsBusy,
+                                    embeddedHeader: true,
+                                    fillHeight: true,
+                                    onSetAirplane: model.setAirplaneMode,
+                                    onSetCellular: model.setCellularData,
+                                    onSaveAntenna: model.saveAntenna
+                                )
+                                .frame(width: 268)
+
+                                bandLockCard
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 0)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 0)
-                .padding(.bottom, 10)
+                .scrollIndicators(.automatic)
             }
-            .scrollIndicators(.automatic)
         }
         .onAppear { loadBandDrafts() }
         .onChange(of: model.radioLocks) { _, _ in loadBandDrafts() }
@@ -315,8 +352,8 @@ public struct DesktopCellularView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var cellsCard: some View {
-        LiquidCard(padding: 11, spacing: 7, fillHeight: true) {
+    private func cellsCard(scrollable: Bool) -> some View {
+        LiquidCard(padding: 12, spacing: 7, fillHeight: true) {
             HStack {
                 PanelHeading(L10n.t("服务小区与邻区列表", "Serving & Neighbor Cells"))
                 LiquidBadge(data.isLive ? "\(cells.count)" : "—", tone: .neutral, compact: true)
@@ -339,6 +376,7 @@ public struct DesktopCellularView: View {
                         ? L10n.t("点击扫描以读取当前服务小区和周边邻区。", "Click Scan Cells to query serving and neighbor towers.")
                         : nil
                 )
+                .frame(maxHeight: scrollable ? .infinity : nil)
             } else {
                 VStack(spacing: 0) {
                     HStack(spacing: 5) {
@@ -355,70 +393,85 @@ public struct DesktopCellularView: View {
                     .padding(.vertical, 4.5)
                     LiquidSeparator()
 
-                    ForEach(cells) { cell in
-                        let isSelected = selection == cell.id
-                        let isServing = cell.state == .serving
-                        let shape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        Button {
-                            selection = isSelected ? nil : cell.id
-                        } label: {
-                            HStack(spacing: 5) {
-                                HStack(spacing: 4) {
-                                    StatusDot(isServing ? .accent : .neutral, size: 5)
-                                    Text(cell.state.title)
-                                        .font(.system(size: 10.5, weight: isServing ? .semibold : .regular))
-                                        .foregroundStyle(isServing ? LiquidTokens.ink : LiquidTokens.inkSecondary)
-                                        .lineLimit(1)
-                                }
-                                .frame(width: 60, alignment: .leading)
-
-                                Text("\(cell.tech.title) \(RadioFormatting.uppercaseBand(cell.band, tech: cell.tech))")
-                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(LiquidTokens.ink)
-                                    .lineLimit(1)
-                                    .frame(width: 54, alignment: .leading)
-
-                                Text(cell.pci)
-                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(LiquidTokens.ink)
-                                    .lineLimit(1)
-                                    .frame(width: 34, alignment: .leading)
-
-                                Text(cell.channel ?? "—")
-                                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(LiquidTokens.inkSecondary)
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                                Text(FieldFormat.dbm(cell.rsrp) ?? "—")
-                                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(SignalQuality.rsrp(MetricFormatter.number(cell.rsrp)).tint)
-                                    .lineLimit(1)
-                                    .frame(width: 60, alignment: .trailing)
-
-                                Text(FieldFormat.db(cell.sinr) ?? "—")
-                                    .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(SignalQuality.sinr(MetricFormatter.number(cell.sinr)).tint)
-                                    .lineLimit(1)
-                                    .frame(width: 42, alignment: .trailing)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
-                            .background(isSelected ? LiquidTokens.signalFill : .clear, in: shape)
-                            .overlay(shape.strokeBorder(isSelected ? LiquidTokens.signalBorder : .clear, lineWidth: 0.85))
-                            .contentShape(shape)
+                    if scrollable {
+                        ScrollView(.vertical) {
+                            cellsRowsList
                         }
-                        .buttonStyle(.plain)
-                        if cell.id != cells.last?.id {
-                            LiquidSeparator(leadingInset: 8, trailingInset: 8)
-                        }
+                        .scrollIndicators(.automatic)
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        cellsRowsList
                     }
+                }
+                .frame(maxHeight: scrollable ? .infinity : nil, alignment: .top)
+            }
+        }
+    }
+
+    private var cellsRowsList: some View {
+        VStack(spacing: 0) {
+            ForEach(cells) { cell in
+                let isSelected = selection == cell.id
+                let isServing = cell.state == .serving
+                let shape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                Button {
+                    selection = isSelected ? nil : cell.id
+                } label: {
+                    HStack(spacing: 5) {
+                        HStack(spacing: 4) {
+                            StatusDot(isServing ? .accent : .neutral, size: 5)
+                            Text(cell.state.title)
+                                .font(.system(size: 10.5, weight: isServing ? .semibold : .regular))
+                                .foregroundStyle(isServing ? LiquidTokens.ink : LiquidTokens.inkSecondary)
+                                .lineLimit(1)
+                        }
+                        .frame(width: 60, alignment: .leading)
+
+                        Text("\(cell.tech.title) \(RadioFormatting.uppercaseBand(cell.band, tech: cell.tech))")
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(LiquidTokens.ink)
+                            .lineLimit(1)
+                            .frame(width: 54, alignment: .leading)
+
+                        Text(cell.pci)
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(LiquidTokens.ink)
+                            .lineLimit(1)
+                            .frame(width: 34, alignment: .leading)
+
+                        Text(cell.channel ?? "—")
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(LiquidTokens.inkSecondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Text(FieldFormat.dbm(cell.rsrp) ?? "—")
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(SignalQuality.rsrp(MetricFormatter.number(cell.rsrp)).tint)
+                            .lineLimit(1)
+                            .frame(width: 60, alignment: .trailing)
+
+                        Text(FieldFormat.db(cell.sinr) ?? "—")
+                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(SignalQuality.sinr(MetricFormatter.number(cell.sinr)).tint)
+                            .lineLimit(1)
+                            .frame(width: 42, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(isSelected ? LiquidTokens.signalFill : .clear, in: shape)
+                    .overlay(shape.strokeBorder(isSelected ? LiquidTokens.signalBorder : .clear, lineWidth: 0.85))
+                    .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                if cell.id != cells.last?.id {
+                    LiquidSeparator(leadingInset: 8, trailingInset: 8)
                 }
             }
         }
     }
 
-    private var cellLockCard: some View {
+    private func cellLockCard(scrollable: Bool) -> some View {
         let target = selectedCell ?? servingCell
         let enabled = canConfigureLocks && target.map(RadioFormatting.isLockableCell) == true
         let lockedList = effectiveLockState.cells
@@ -444,7 +497,7 @@ public struct DesktopCellularView: View {
             .init(id: .cellLock, title: L10n.t("启用锁小区", "Cell Lock"))
         ]
 
-        return LiquidCard(padding: 11, spacing: 7, fillHeight: true) {
+        return LiquidCard(padding: 12, spacing: 7, fillHeight: true) {
             // Merged Header: Title + Unified Selection Mode Dropdown (replaces separate badge + switch row)
             HStack(spacing: 8) {
                 PanelHeading(L10n.t("小区锁定", "Cell Locking"))
@@ -521,7 +574,7 @@ public struct DesktopCellularView: View {
                 .disabled(!canConfigureLocks || lockedList.count >= 20)
             }
 
-            // Structured Candidate List Inset Container (gracefully scrolls if >3 items)
+            // Structured Candidate List Inset Container (scrolls internally inside flat layout)
             Group {
                 if lockedList.isEmpty {
                     Text(L10n.t("暂无候选小区，可点击「锁定当前」或从左侧点选基站后锁定。",
@@ -530,9 +583,9 @@ public struct DesktopCellularView: View {
                         .foregroundStyle(LiquidTokens.inkTertiary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 9)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, maxHeight: scrollable ? .infinity : nil, alignment: .topLeading)
                 } else {
-                    VStack(spacing: 0) {
+                    let listContent = VStack(spacing: 0) {
                         ForEach(lockedList) { item in
                             HStack(spacing: 8) {
                                 LiquidBadge(item.techTitle, tone: .signal, compact: true)
@@ -554,11 +607,20 @@ public struct DesktopCellularView: View {
                                 .disabled(!canConfigureLocks)
                             }
                             .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
+                            .padding(.vertical, 5.5)
                             if item.id != lockedList.last?.id {
                                 LiquidSeparator(leadingInset: 9, trailingInset: 9)
                             }
                         }
+                    }
+                    if scrollable {
+                        ScrollView(.vertical) {
+                            listContent
+                        }
+                        .scrollIndicators(.automatic)
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        listContent
                     }
                 }
             }
@@ -585,7 +647,7 @@ public struct DesktopCellularView: View {
         let bandsDirty = selectedLTEBands != Set(effectiveLockState.lteBands)
             || selectedNRBands != Set(effectiveLockState.nrBands)
 
-        return LiquidCard(padding: 11, spacing: 6, fillHeight: true) {
+        return LiquidCard(padding: 12, spacing: 7, fillHeight: true) {
             HStack(spacing: 6) {
                 PanelHeading(L10n.t("频段锁定矩阵", "Band Lock Matrix"))
                 Text(L10n.t("· 已选 \(selectedLTEBands.count) LTE / \(selectedNRBands.count) NR",
@@ -644,7 +706,7 @@ public struct DesktopCellularView: View {
             Text(label)
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(LiquidTokens.inkTertiary)
-            LazyVGrid(columns: columns, spacing: 4) {
+            LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(supported, id: \.self) { band in
                     let on = selection.wrappedValue.contains(band)
                     Button {
@@ -655,7 +717,7 @@ public struct DesktopCellularView: View {
                             .font(.system(size: 10, weight: on ? .bold : .medium, design: .monospaced))
                             .foregroundStyle(on ? LiquidTokens.signalForeground : LiquidTokens.ink)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 22)
+                            .frame(height: 24)
                             .background(on ? LiquidTokens.signal : LiquidTokens.inputBackground, in: shape)
                             .overlay(shape.strokeBorder(on ? LiquidTokens.signal : LiquidTokens.border, lineWidth: 0.85))
                     }
@@ -1249,44 +1311,72 @@ public struct DesktopRouterNetworkView: View {
             if model.data.isLive {
                 GeometryReader { geo in
                     let compact = geo.size.width < 760
-                    ScrollView(.vertical) {
+                    let fitsFlat = !compact && geo.size.height >= 490
+
+                    if fitsFlat {
                         VStack(spacing: 10) {
                             // Row 1 (Full Width): Unified Uplink Mode + WAN Interface Ribbon
-                            uplinkAndWANRibbon(compact: compact)
+                            uplinkAndWANRibbon(compact: false)
 
                             // Row 2: Wi-Fi Broadcasts | Hardware, Thermal & Reboot
-                            if compact {
+                            HStack(alignment: .top, spacing: 10) {
                                 wifiCard
+                                    .frame(maxWidth: .infinity)
                                 hardwareAndRebootCard
-                            } else {
-                                HStack(alignment: .top, spacing: 10) {
-                                    wifiCard
-                                        .frame(maxWidth: .infinity)
-                                    hardwareAndRebootCard
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity)
                             }
+                            .fixedSize(horizontal: false, vertical: true)
 
-                            // Row 3: Dynamic DNS | Port Forwarding
-                            if compact {
-                                ddnsColumn
-                                portMappingColumn
-                            } else {
-                                HStack(alignment: .top, spacing: 10) {
-                                    ddnsColumn
-                                        .frame(maxWidth: .infinity)
-                                    portMappingColumn
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .fixedSize(horizontal: false, vertical: true)
+                            // Row 3: Dynamic DNS | Port Forwarding — expands cleanly down to exact 12pt bottom edge
+                            HStack(alignment: .top, spacing: 10) {
+                                ddnsColumn(scrollable: true)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                portMappingColumn(scrollable: true)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                             }
+                            .frame(maxHeight: .infinity)
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 0)
                         .padding(.bottom, 12)
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                    } else {
+                        ScrollView(.vertical) {
+                            VStack(spacing: 10) {
+                                uplinkAndWANRibbon(compact: compact)
+
+                                if compact {
+                                    wifiCard
+                                    hardwareAndRebootCard
+                                } else {
+                                    HStack(alignment: .top, spacing: 10) {
+                                        wifiCard
+                                            .frame(maxWidth: .infinity)
+                                        hardwareAndRebootCard
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                if compact {
+                                    ddnsColumn(scrollable: false)
+                                    portMappingColumn(scrollable: false)
+                                } else {
+                                    HStack(alignment: .top, spacing: 10) {
+                                        ddnsColumn(scrollable: false)
+                                            .frame(maxWidth: .infinity)
+                                        portMappingColumn(scrollable: false)
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 0)
+                            .padding(.bottom, 12)
+                        }
+                        .scrollIndicators(.automatic)
                     }
-                    .scrollIndicators(.automatic)
                 }
             } else if model.rebooting {
                 VStack(spacing: 12) {
@@ -1678,7 +1768,7 @@ public struct DesktopRouterNetworkView: View {
         }
     }
 
-    private var ddnsColumn: some View {
+    private func ddnsColumn(scrollable: Bool) -> some View {
         let canAdd = canWriteAdvanced && !model.availableDDNSWANs.isEmpty
         return LiquidCard(padding: 12, spacing: 8, fillHeight: true) {
             HStack {
@@ -1700,6 +1790,7 @@ public struct DesktopRouterNetworkView: View {
                         .foregroundStyle(LiquidTokens.inkSecondary)
                 }
                 .padding(.vertical, 10)
+                if scrollable { Spacer(minLength: 0) }
             } else if model.ddnsEntries.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "globe")
@@ -1711,8 +1802,9 @@ public struct DesktopRouterNetworkView: View {
                         .foregroundStyle(LiquidTokens.inkSecondary)
                 }
                 .padding(.vertical, 10)
+                if scrollable { Spacer(minLength: 0) }
             } else {
-                VStack(spacing: 0) {
+                let list = VStack(spacing: 0) {
                     ForEach(model.ddnsEntries) { entry in
                         DDNSRow(
                             entry: entry,
@@ -1728,11 +1820,20 @@ public struct DesktopRouterNetworkView: View {
                         }
                     }
                 }
+                if scrollable {
+                    ScrollView(.vertical) {
+                        list
+                    }
+                    .scrollIndicators(.automatic)
+                    .frame(maxHeight: .infinity)
+                } else {
+                    list
+                }
             }
         }
     }
 
-    private var portMappingColumn: some View {
+    private func portMappingColumn(scrollable: Bool) -> some View {
         let canAdd = canWriteAdvanced && !model.availablePortMappingWANs.isEmpty
         return LiquidCard(padding: 12, spacing: 8, fillHeight: true) {
             HStack {
@@ -1754,6 +1855,7 @@ public struct DesktopRouterNetworkView: View {
                         .foregroundStyle(LiquidTokens.inkSecondary)
                 }
                 .padding(.vertical, 10)
+                if scrollable { Spacer(minLength: 0) }
             } else if model.portMappings.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.left.arrow.right")
@@ -1765,8 +1867,9 @@ public struct DesktopRouterNetworkView: View {
                         .foregroundStyle(LiquidTokens.inkSecondary)
                 }
                 .padding(.vertical, 10)
+                if scrollable { Spacer(minLength: 0) }
             } else {
-                VStack(spacing: 0) {
+                let list = VStack(spacing: 0) {
                     ForEach(model.portMappings) { entry in
                         PortMappingRow(
                             entry: entry,
@@ -1781,6 +1884,15 @@ public struct DesktopRouterNetworkView: View {
                             LiquidSeparator(leadingInset: 6, trailingInset: 6)
                         }
                     }
+                }
+                if scrollable {
+                    ScrollView(.vertical) {
+                        list
+                    }
+                    .scrollIndicators(.automatic)
+                    .frame(maxHeight: .infinity)
+                } else {
+                    list
                 }
             }
         }
@@ -2066,7 +2178,7 @@ public struct DesktopSettingsSheet: View {
     }
 
     public static let sheetWidth: CGFloat = 680
-    public static let sheetHeight: CGFloat = 478
+    public static let sheetHeight: CGFloat = 456
 
     @Bindable public var model: ShellModel
     @Environment(\.dismiss) private var dismiss
@@ -2211,6 +2323,7 @@ public struct DesktopSettingsSheet: View {
             }
             shortcutsFooterStrip
         }
+        .frame(maxHeight: .infinity)
     }
 
     private var aboutHeroCard: some View {
@@ -2337,19 +2450,20 @@ public struct DesktopSettingsSheet: View {
                 }
             }
 
-            // 2×2 symmetrical gallery with miniature desktop window previews
+            // 2×2 symmetrical gallery filling cleanly to exact 14pt bottom margin
             HStack(alignment: .top, spacing: 10) {
                 themePresetTile(.chatGPTGlass)
                 themePresetTile(.mistBlue)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: .infinity)
 
             HStack(alignment: .top, spacing: 10) {
                 themePresetTile(.warmOat)
                 themePresetTile(.quietQuartz)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: .infinity)
         }
+        .frame(maxHeight: .infinity)
     }
 
     private func themePresetTile(_ preset: AppThemePreset) -> some View {
@@ -2395,7 +2509,7 @@ public struct DesktopSettingsSheet: View {
                 }
             }
             .padding(11)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(selected ? LiquidTokens.signalFill : LiquidTokens.card, in: shape)
             .overlay(shape.strokeBorder(selected ? LiquidTokens.signal : LiquidTokens.border, lineWidth: selected ? 1.4 : 0.75))
             .contentShape(shape)
@@ -2473,7 +2587,7 @@ public struct DesktopSettingsSheet: View {
             }
         }
         .padding(7)
-        .frame(height: 92)
+        .frame(minHeight: 84, maxHeight: .infinity)
         .background(swatches.canvas, in: frameShape)
         .overlay(frameShape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
     }
@@ -2556,7 +2670,7 @@ public struct DesktopSettingsSheet: View {
                     LiquidSeparator()
                     manualColorRow(L10n.t("主文字色", "Primary Text"), keyPath: \.ink)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 LiquidCard(padding: 10, spacing: 4, fillHeight: true) {
                     PanelHeading(L10n.t("文字、强调与状态", "Accents & Status"))
@@ -2575,10 +2689,11 @@ public struct DesktopSettingsSheet: View {
                     LiquidSeparator()
                     manualColorRow(L10n.t("危险告警色", "Danger"), keyPath: \.danger)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: .infinity)
         }
+        .frame(maxHeight: .infinity)
     }
 
     private func liveStudioPreviewBar(colors: CustomThemeModeColors) -> some View {
@@ -2736,7 +2851,7 @@ private struct SettingsSessionCard: View {
 
     var body: some View {
         let address = model.lanAddress.isEmpty ? model.draftAddress : model.lanAddress
-        LiquidCard(padding: 13, spacing: 9) {
+        LiquidCard(padding: 13, spacing: 9, fillHeight: true) {
             HStack(spacing: 8) {
                 PanelHeading(L10n.t("会话与凭据管理", "Session & Credentials"))
                 Spacer()
@@ -2763,7 +2878,7 @@ private struct SettingsSessionCard: View {
                             model.isRememberingCredential
                                 ? L10n.t("钥匙串已保存", "Saved in Keychain")
                                 : L10n.t("未保存密码", "Not Saved"),
-                            tone: model.isRememberingCredential ? .neutral : .neutral,
+                            tone: .neutral,
                             compact: true
                         )
                     }
@@ -2783,6 +2898,31 @@ private struct SettingsSessionCard: View {
                     .disabled(!model.isRememberingCredential || model.busy)
                 }
             }
+
+            Spacer(minLength: 0)
+            LiquidSeparator()
+
+            HStack(spacing: 14) {
+                HStack(spacing: 5) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
+                    Text(L10n.t("遥测周期：每 \(ShellModel.throughputSampleIntervalSeconds) 秒（\(ShellModel.throughputWindowSeconds) 秒窗口）",
+                                "Polling: every \(ShellModel.throughputSampleIntervalSeconds)s (\(ShellModel.throughputWindowSeconds)s window)"))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(LiquidTokens.inkSecondary)
+                }
+                Spacer(minLength: 6)
+                HStack(spacing: 5) {
+                    Image(systemName: "memorychip")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
+                    Text(L10n.t("会话令牌与短信仅存内存", "Tokens & SMS stay in memory only"))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(LiquidTokens.inkSecondary)
+                }
+            }
         }
+        .frame(maxHeight: .infinity)
     }
 }

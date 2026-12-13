@@ -237,6 +237,7 @@ public struct DualThroughputChart: View {
     public let downloadColor: Color
     public let uploadColor: Color
     public var height: CGFloat = 132
+    public var flexibleHeight: Bool = false
     public var maxSamples: Int = 31
     public var windowSeconds: Int = 90
     @Binding public var hoveredIndex: Int?
@@ -246,6 +247,7 @@ public struct DualThroughputChart: View {
         downloadColor: Color = LiquidTokens.trafficDownload,
         uploadColor: Color = LiquidTokens.trafficUpload,
         height: CGFloat = 132,
+        flexibleHeight: Bool = false,
         maxSamples: Int = 31,
         windowSeconds: Int = 90,
         hoveredIndex: Binding<Int?> = .constant(nil)
@@ -254,6 +256,7 @@ public struct DualThroughputChart: View {
         self.downloadColor = downloadColor
         self.uploadColor = uploadColor
         self.height = height
+        self.flexibleHeight = flexibleHeight
         self.maxSamples = max(2, maxSamples)
         self.windowSeconds = max(3, windowSeconds)
         self._hoveredIndex = hoveredIndex
@@ -449,7 +452,7 @@ public struct DualThroughputChart: View {
                 .allowsHitTesting(false)
             }
         }
-        .frame(height: height)
+        .frame(minHeight: height, maxHeight: flexibleHeight ? .infinity : height)
         .accessibilityHidden(true)
     }
 

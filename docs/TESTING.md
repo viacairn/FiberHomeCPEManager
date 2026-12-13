@@ -16,18 +16,7 @@ python3 -m unittest discover -s script -p 'test_*.py'
 
 ## 界面与性能
 
-```sh
-swift run UIRender render/light
-swift run UIRender render/dark --dark
-swift run UIRender render/narrow-en --lang=en --dark --size=860x560 --always-scrollbars
-swift run UIRender --interactive-preview
-```
-
-渲染器复用与成品应用一致的 `DesktopShellView.makeWindow(size:)` 窗口工厂，并通过 `ScreenCaptureKit` 仅截取自身合成窗口，确保液态玻璃、原生红黄绿按钮与布局指标和成品 `.app` 保持一致；同时自动校验窗口尺寸、滚动视图边界与横向溢出。
-
-`script/ui_matrix.sh` 是可选的真实鼠标验证，需要运行器的 macOS 辅助功能权限。授权不足会返回退出码 2，不能计作通过。只在明确选用连接参数时才进入真机路径。
-
-文档图片从模拟渲染结果中选取，只提交 PNG；不要提交 `layout.json`、调试日志或真实桌面截图。
+布局尺寸、窗口最小边界、各工作区零溢出与设置弹窗固定尺寸由 `Tests/FHCPECoreTests/DesktopAndDockModeTests.swift` 直接挂载真实 `DesktopShellView` 与 `DesktopSettingsSheet` 进行自动回归校验；界面视觉核验直接以本地构建出的 `build/FiberHomeCPEManager.app` 为准。
 
 ## 真机验证
 

@@ -50,7 +50,6 @@ public enum ShellRoute: Equatable, Sendable {
     public var desktopSection: DesktopSection = .overview
     public var sidebarVisible = true
     public var desktopSettingsPresented = false
-    public var desktopSettingsRoute: DesktopSettingsSheet.Route = .main
     public var data: PageData
     public var throughputHistory: [ThroughputSample] = []
     public var rebooting = false

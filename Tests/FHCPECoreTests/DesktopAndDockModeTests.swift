@@ -219,4 +219,95 @@ import Foundation
             #expect(abs(size.height - DesktopSettingsSheet.sheetHeight) < 1)
         }
     }
+
+    @Test func allDesktopWorkspacesFitFlatWithoutOverflowAtDefaultSize() {
+        _ = NSApplication.shared
+        let defaultSize = NSSize(width: Theme.desktopDefaultWidth, height: Theme.desktopDefaultHeight)
+        var snap = DeviceSnapshot()
+        snap.model = "LG6851F"
+        snap.firmware = "RP0112"
+        snap.network = "5G"
+        snap.activeTech = .nr
+        snap.nrMode = "SA"
+        snap.wanConnected = true
+        snap.wanAddress = "198.51.100.21"
+        snap.plmn = "46001"
+        snap.uplink = .cellular
+        snap.uplinkAvailable = true
+        snap.temperature = "31.7"
+        snap.uptime = "18460"
+        snap.downloadBps = 102_400_000
+        snap.uploadBps = 12_800_000
+        snap.todayBytes = 9_420_000_000
+        snap.monthBytes = 126_800_000_000
+        snap.nr.rsrp = "-83"; snap.nr.rsrq = "-12"; snap.nr.sinr = "7"; snap.nr.rssi = "-68"
+        snap.nr.band = "n78"; snap.nr.pci = "101"; snap.nr.arfcn = "634464"; snap.nr.tac = "42"
+
+        let devices = [
+            ConnectedDevice(id: "1", name: "MacBook Pro", ip: "192.168.8.101", access: .wired, mac: "02:00:00:00:00:10", onlineSeconds: 18420),
+            ConnectedDevice(id: "2", name: "iPhone", ip: "192.168.8.102", access: .wifi5G, onlineSeconds: 9240),
+            ConnectedDevice(id: "3", name: "Living Room TV", ip: "192.168.8.104", access: .wifi24G, onlineSeconds: 3600)
+        ]
+        let cells = [
+            CellRecord(tech: .nr, band: "N78", pci: "101", channel: "634464", rsrp: "-83", sinr: "7", state: .serving),
+            CellRecord(tech: .nr, band: "N78", pci: "102", channel: "634464", rsrp: "-89", sinr: "1", state: .neighbor)
+        ]
+
+        func allScrollViews(in view: NSView) -> [NSScrollView] {
+            let own = (view as? NSScrollView).map { [$0] } ?? []
+            return own + view.subviews.flatMap { allScrollViews(in: $0) }
+        }
+
+        for section in DesktopSection.allCases {
+            let model = ShellModel(
+                route: .main,
+                data: PageData(snapshot: snap, devices: devices, stale: false, connected: true),
+                devices: devices,
+                cells: cells,
+                lockMode: .automatic
+            )
+            model.desktopSection = section
+            model.lanAddress = "192.168.8.1"
+            model.radioLocks = RadioLockState(cells: [LockedCell(index: 1, act: 2, arfcn: 634464, pci: 101)], lteBands: [1, 3], nrBands: [41, 78])
+            var routerSettings = DeviceSettings()
+            routerSettings.currentWANDevice = UplinkTarget.cellularDevice
+            routerSettings.wifi = [
+                WiFiNetwork(id: 1, ssid: "DEMO-2G", enabled: true, band: "2.4G", security: "WPA2-PSK"),
+                WiFiNetwork(id: 5, ssid: "DEMO-5G", enabled: true, band: "5G", security: "WPA3-SAE")
+            ]
+            routerSettings.rebootEnabled = true
+            routerSettings.rebootTime = "04:30"
+            routerSettings.rebootWeekday = "Sunday"
+            routerSettings.ledOn = true
+            routerSettings.fanMode = "2"
+            routerSettings.mloGroups = 0
+            model.settings = routerSettings
+            model.ddnsLoaded = true
+            model.portMappingsLoaded = true
+            for i in 0..<ShellModel.maxThroughputSamples {
+                model.recordThroughput(downloadBps: Double(40 + i * 2) * 1_000_000, uploadBps: Double(8 + (i % 5)) * 1_000_000)
+            }
+
+            let window = DesktopShellView(model: model).makeWindow(size: defaultSize)
+            window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+            window.orderFrontRegardless()
+            defer { window.close() }
+
+            let hosting = window.contentViewController!.view
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+            hosting.layoutSubtreeIfNeeded()
+
+            #expect(abs(window.frame.width - defaultSize.width) < 1)
+            #expect(abs(window.frame.height - defaultSize.height) < 1)
+
+            for scroller in allScrollViews(in: hosting) {
+                guard let document = scroller.documentView, scroller.contentSize.width > 0 else { continue }
+                let frame = scroller.convert(scroller.bounds, to: hosting)
+                #expect(hosting.bounds.insetBy(dx: -1, dy: -1).contains(frame))
+                #expect(document.frame.width - scroller.contentSize.width <= 2)
+                #expect(document.frame.height - scroller.contentSize.height <= 2)
+            }
+        }
+    }
 }

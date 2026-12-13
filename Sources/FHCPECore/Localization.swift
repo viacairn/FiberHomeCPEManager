@@ -62,7 +62,7 @@ public enum AppLanguage: String, CaseIterable, Sendable, Codable, Identifiable {
 /// Resolution priority:
 /// 1. Explicit `language` parameter passed to `t(_:_:language:)` / `format(...)`
 /// 2. `@TaskLocal` `taskLanguage` (via `withLanguage(_:operation:)`, race-free in parallel tests)
-/// 3. Process-wide `overrideLanguage` (for deterministic tools such as `UIRender`)
+/// 3. Process-wide `overrideLanguage` (for deterministic tests and CLI tools)
 /// 4. `current` (persisted via `Preferences`, defaulting to `.system`)
 public enum L10n {
     @TaskLocal public static var taskLanguage: AppLanguage?
@@ -107,7 +107,7 @@ public enum L10n {
         set { state.current = newValue }
     }
 
-    /// Optional non-persistent process-wide override (for `UIRender` or CLI tools).
+    /// Optional non-persistent process-wide override (for unit tests or CLI tools).
     public static var overrideLanguage: AppLanguage? {
         get { state.overrideLanguage }
         set { state.overrideLanguage = newValue }
