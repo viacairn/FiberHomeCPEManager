@@ -811,7 +811,7 @@ private struct OverviewTrafficHeroCard: View {
                 samples: data.isLive ? samples : [],
                 downloadColor: LiquidTokens.trafficDownload,
                 uploadColor: LiquidTokens.trafficUpload,
-                height: 112,
+                height: 124,
                 hoveredIndex: $hoveredIndex
             )
         }

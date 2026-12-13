@@ -5,7 +5,13 @@ import FHCPECore
 // MARK: - 1. Desktop Cellular & Radio Engineering Bench
 
 public struct DesktopCellularView: View {
+    private enum CellLockSelection: String, Hashable {
+        case automatic
+        case cellLock
+    }
+
     @Bindable public var model: ShellModel
+    @Environment(\.appNotices) private var notices
 
     @State private var selection: String?
     @State private var selectedLTEBands: Set<Int> = []
@@ -46,8 +52,8 @@ public struct DesktopCellularView: View {
         GeometryReader { geo in
             let compact = geo.size.width < 760
             ScrollView(.vertical) {
-                VStack(spacing: 10) {
-                    // Row 1 (Full Width): Unified Live RF & Carrier Telemetry Ribbon
+                VStack(spacing: 8) {
+                    // Row 1 (Full Width): Unified Live RF Gauges & 6×2 3GPP Engineering Matrix
                     rfAndCarrierRibbon(compact: compact)
 
                     // Row 2: Serving & Neighbor Cells | Cell Locking
@@ -55,7 +61,7 @@ public struct DesktopCellularView: View {
                         cellsCard
                         cellLockCard
                     } else {
-                        HStack(alignment: .top, spacing: 10) {
+                        HStack(alignment: .top, spacing: 9) {
                             cellsCard
                                 .frame(maxWidth: .infinity)
                             cellLockCard
@@ -77,7 +83,7 @@ public struct DesktopCellularView: View {
                         )
                         bandLockCard
                     } else {
-                        HStack(alignment: .top, spacing: 10) {
+                        HStack(alignment: .top, spacing: 9) {
                             MobileNetworkSection(
                                 state: model.data.isLive ? model.mobileNetwork : nil,
                                 busy: model.settingsBusy,
@@ -87,7 +93,7 @@ public struct DesktopCellularView: View {
                                 onSetCellular: model.setCellularData,
                                 onSaveAntenna: model.saveAntenna
                             )
-                            .frame(width: 274)
+                            .frame(width: 268)
 
                             bandLockCard
                                 .frame(maxWidth: .infinity)
@@ -97,7 +103,7 @@ public struct DesktopCellularView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 0)
-                .padding(.bottom, 12)
+                .padding(.bottom, 10)
             }
             .scrollIndicators(.automatic)
         }
@@ -267,30 +273,30 @@ public struct DesktopCellularView: View {
     }
 
     private func rfMatrixCell(_ label: String, _ value: String?, mono: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2.5) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(LiquidTokens.inkTertiary)
                 .lineLimit(1)
             Text(value ?? "—")
                 .font(mono && value != nil
-                      ? .system(size: 11.5, weight: .semibold, design: .monospaced)
-                      : .system(size: 11.5, weight: .semibold).monospacedDigit())
+                      ? .system(size: 11, weight: .semibold, design: .monospaced)
+                      : .system(size: 11, weight: .semibold).monospacedDigit())
                 .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.72)
                 .textSelection(.enabled)
         }
         .padding(.horizontal, 11)
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func compactRFCell(_ label: String, _ value: String?, fraction: Double, quality: (level: Int, tint: Color)) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
                 Text(label)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(LiquidTokens.inkSecondary)
                 Spacer()
                 Text(rfQualityLabel(level: quality.level, hasValue: value != nil))
@@ -298,19 +304,19 @@ public struct DesktopCellularView: View {
                     .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : quality.tint)
             }
             Text(value ?? "—")
-                .font(.system(size: 15.5, weight: .bold).monospacedDigit())
+                .font(.system(size: 14.5, weight: .bold).monospacedDigit())
                 .foregroundStyle(value == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            RFGaugeMeter(fraction: value == nil ? 0 : fraction, tint: quality.tint, height: 4)
+            RFGaugeMeter(fraction: value == nil ? 0 : fraction, tint: quality.tint, height: 3.5)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var cellsCard: some View {
-        LiquidCard(padding: 12, spacing: 9, fillHeight: true) {
+        LiquidCard(padding: 11, spacing: 7, fillHeight: true) {
             HStack {
                 PanelHeading(L10n.t("服务小区与邻区列表", "Serving & Neighbor Cells"))
                 LiquidBadge(data.isLive ? "\(cells.count)" : "—", tone: .neutral, compact: true)
@@ -336,41 +342,41 @@ public struct DesktopCellularView: View {
             } else {
                 VStack(spacing: 0) {
                     HStack(spacing: 5) {
-                        Text(L10n.t("状态", "Role")).frame(width: 64, alignment: .leading)
-                        Text(L10n.t("频段", "Band")).frame(width: 56, alignment: .leading)
+                        Text(L10n.t("状态", "Role")).frame(width: 60, alignment: .leading)
+                        Text(L10n.t("频段", "Band")).frame(width: 54, alignment: .leading)
                         Text("PCI").frame(width: 34, alignment: .leading)
                         Text("ARFCN").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                        Text("RSRP").frame(width: 62, alignment: .trailing)
-                        Text("SINR").frame(width: 44, alignment: .trailing)
+                        Text("RSRP").frame(width: 60, alignment: .trailing)
+                        Text("SINR").frame(width: 42, alignment: .trailing)
                     }
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(LiquidTokens.inkTertiary)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 4.5)
                     LiquidSeparator()
 
                     ForEach(cells) { cell in
                         let isSelected = selection == cell.id
                         let isServing = cell.state == .serving
-                        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        let shape = RoundedRectangle(cornerRadius: 6.5, style: .continuous)
                         Button {
                             selection = isSelected ? nil : cell.id
                         } label: {
                             HStack(spacing: 5) {
                                 HStack(spacing: 4) {
-                                    StatusDot(isServing ? .accent : .neutral, size: 5.5)
+                                    StatusDot(isServing ? .accent : .neutral, size: 5)
                                     Text(cell.state.title)
                                         .font(.system(size: 10.5, weight: isServing ? .semibold : .regular))
                                         .foregroundStyle(isServing ? LiquidTokens.ink : LiquidTokens.inkSecondary)
                                         .lineLimit(1)
                                 }
-                                .frame(width: 64, alignment: .leading)
+                                .frame(width: 60, alignment: .leading)
 
                                 Text("\(cell.tech.title) \(RadioFormatting.uppercaseBand(cell.band, tech: cell.tech))")
                                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(LiquidTokens.ink)
                                     .lineLimit(1)
-                                    .frame(width: 56, alignment: .leading)
+                                    .frame(width: 54, alignment: .leading)
 
                                 Text(cell.pci)
                                     .font(.system(size: 10.5, weight: .bold, design: .monospaced))
@@ -388,16 +394,16 @@ public struct DesktopCellularView: View {
                                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(SignalQuality.rsrp(MetricFormatter.number(cell.rsrp)).tint)
                                     .lineLimit(1)
-                                    .frame(width: 62, alignment: .trailing)
+                                    .frame(width: 60, alignment: .trailing)
 
                                 Text(FieldFormat.db(cell.sinr) ?? "—")
                                     .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
                                     .foregroundStyle(SignalQuality.sinr(MetricFormatter.number(cell.sinr)).tint)
                                     .lineLimit(1)
-                                    .frame(width: 44, alignment: .trailing)
+                                    .frame(width: 42, alignment: .trailing)
                             }
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 6)
                             .background(isSelected ? LiquidTokens.signalFill : .clear, in: shape)
                             .overlay(shape.strokeBorder(isSelected ? LiquidTokens.signalBorder : .clear, lineWidth: 0.85))
                             .contentShape(shape)
@@ -416,7 +422,6 @@ public struct DesktopCellularView: View {
         let target = selectedCell ?? servingCell
         let enabled = canConfigureLocks && target.map(RadioFormatting.isLockableCell) == true
         let lockedList = effectiveLockState.cells
-        let resolvedMode = lockState?.mode ?? model.lockMode
         let hasConflict = lockState?.hasConflict == true
         let targetAlreadyLocked: Bool = {
             guard effectiveLockState.cellLockEnabled, let target,
@@ -424,116 +429,141 @@ public struct DesktopCellularView: View {
             let act = target.tech == .nr ? 2 : 1
             return lockedList.contains { $0.act == act && $0.arfcn == arfcn && $0.pci == pci }
         }()
+        let activeSelection: CellLockSelection? = {
+            if effectiveLockState.cellLockEnabled { return .cellLock }
+            if effectiveLockState.bandLockEnabled { return nil }
+            return .automatic
+        }()
+        let modePlaceholder: String = {
+            guard hasConfirmedLockState else { return "—" }
+            if effectiveLockState.bandLockEnabled { return L10n.t("已锁频段", "Band Locked") }
+            return L10n.t("自动选网", "Auto")
+        }()
+        let lockOptions: [LiquidSelect<CellLockSelection?>.Option] = [
+            .init(id: .automatic, title: L10n.t("自动选网", "Auto")),
+            .init(id: .cellLock, title: L10n.t("启用锁小区", "Cell Lock"))
+        ]
 
-        return LiquidCard(padding: 12, spacing: 9, fillHeight: true) {
-            HStack {
+        return LiquidCard(padding: 11, spacing: 7, fillHeight: true) {
+            // Merged Header: Title + Unified Selection Mode Dropdown (replaces separate badge + switch row)
+            HStack(spacing: 8) {
                 PanelHeading(L10n.t("小区锁定", "Cell Locking"))
-                Spacer()
-                LiquidBadge(
-                    hasConflict ? L10n.t("锁定冲突", "Conflict") : resolvedMode.title,
-                    tone: hasConflict ? .vermilion : (resolvedMode.isAutomatic ? .neutral : .signal),
-                    compact: true
-                )
-            }
-
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.t("启用锁小区", "Enable Cell Lock"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(LiquidTokens.ink)
-                    Text(L10n.t("使用下方候选列表，与锁频段互斥", "Uses candidate list; mutually exclusive with Band Lock"))
-                        .font(Theme.footnote)
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                }
-                Spacer()
-                if hasConfirmedLockState {
-                    Toggle("", isOn: Binding(
-                        get: { effectiveLockState.cellLockEnabled },
-                        set: { model.setCellLockEnabled($0) }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(LiquidSwitchStyle())
-                    .disabled(!canConfigureLocks || (!effectiveLockState.cellLockEnabled && lockedList.isEmpty))
+                Spacer(minLength: 4)
+                if hasConflict {
+                    LiquidBadge(L10n.t("锁定冲突", "Conflict"), tone: .vermilion, compact: true)
                 } else {
-                    Text("—").foregroundStyle(LiquidTokens.inkTertiary)
+                    LiquidSelect(
+                        options: lockOptions,
+                        selection: .constant(activeSelection),
+                        placeholder: modePlaceholder,
+                        popoverWidth: 144,
+                        height: 24,
+                        highlightActive: effectiveLockState.cellLockEnabled
+                    ) { next in
+                        guard let next, canConfigureLocks else { return }
+                        switch next {
+                        case .automatic:
+                            if effectiveLockState.bandLockEnabled {
+                                model.disableLocks()
+                            } else if effectiveLockState.cellLockEnabled {
+                                model.setCellLockEnabled(false)
+                            }
+                        case .cellLock:
+                            guard !lockedList.isEmpty else {
+                                notices?.show(
+                                    L10n.t("请先添加候选小区，或点击「锁定当前」直接锁定。",
+                                           "Add a candidate cell first or click Lock Serving."),
+                                    tone: .info
+                                )
+                                return
+                            }
+                            if !effectiveLockState.cellLockEnabled {
+                                model.setCellLockEnabled(true)
+                            }
+                        }
+                    }
+                    .disabled(!canConfigureLocks)
+                    .help(L10n.t("切换自动选网或启用候选小区锁定（与锁频段互斥）",
+                                 "Switch between Auto and Cell Lock (mutually exclusive with Band Lock)"))
                 }
             }
 
             LiquidSeparator()
 
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(selectedCell == nil ? L10n.t("快捷锁定", "Quick Lock") : L10n.t("已选锁定目标", "Selected Target"))
-                        .font(.system(size: 10, weight: .semibold))
+            // Balanced Action Row: Candidate count + current/selected target + paired Lock & Add buttons
+            HStack(spacing: 6) {
+                Text(L10n.t("候选小区 (\(hasConfirmedLockState ? "\(lockedList.count)" : "—"))",
+                            "Candidates (\(hasConfirmedLockState ? "\(lockedList.count)" : "—"))"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(LiquidTokens.inkSecondary)
+                    .lineLimit(1)
+                if let target {
+                    Text("· \(RadioFormatting.uppercaseBand(target.band, tech: target.tech)) PCI \(target.pci)")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(LiquidTokens.inkTertiary)
-                    if let target {
-                        Text("\(RadioFormatting.uppercaseBand(target.band, tech: target.tech)) · PCI \(target.pci)")
-                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(LiquidTokens.ink)
-                            .lineLimit(1)
-                    } else {
-                        Text(L10n.t("暂无可锁定小区", "No lockable cell"))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(LiquidTokens.inkTertiary)
-                    }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                Spacer()
+                Spacer(minLength: 4)
                 if targetAlreadyLocked {
                     LiquidBadge(L10n.t("已锁定", "Locked"), tone: .signal, compact: true)
                 } else {
                     Button(selectedCell == nil ? L10n.t("锁定当前", "Lock Serving") : L10n.t("锁定所选", "Lock Target")) {
                         model.applyLock(target)
                     }
-                    .buttonStyle(LiquidButtonStyle(.primary, size: .sm, pill: true))
+                    .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
                     .disabled(!enabled)
                 }
+                Button { presentCellEditor(nil) } label: {
+                    Label(L10n.t("添加", "Add"), systemImage: "plus")
+                }
+                .buttonStyle(LiquidButtonStyle(.secondary, size: .xs, pill: true))
+                .disabled(!canConfigureLocks || lockedList.count >= 20)
             }
 
-            LiquidSeparator()
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(L10n.t("候选小区 (\(hasConfirmedLockState ? "\(lockedList.count)" : "—"))",
-                                "Candidates (\(hasConfirmedLockState ? "\(lockedList.count)" : "—"))"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                    Spacer()
-                    Button { presentCellEditor(nil) } label: {
-                        Label(L10n.t("添加", "Add"), systemImage: "plus")
-                    }
-                    .buttonStyle(LiquidButtonStyle(.glass, size: .xs, pill: true))
-                    .disabled(!canConfigureLocks || lockedList.count >= 20)
-                }
-
+            // Structured Candidate List Inset Container (gracefully scrolls if >3 items)
+            Group {
                 if lockedList.isEmpty {
-                    Text(L10n.t("尚未配置候选小区，点击添加或从左侧选中基站直接锁定。",
-                                "No candidate cells yet. Add one or select a cell on the left."))
+                    Text(L10n.t("暂无候选小区，可点击「锁定当前」或从左侧点选基站后锁定。",
+                                "No candidates yet. Click Lock Serving or select a cell on the left."))
                         .font(Theme.footnote)
                         .foregroundStyle(LiquidTokens.inkTertiary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    ForEach(lockedList) { item in
-                        HStack(spacing: 8) {
-                            LiquidBadge(item.techTitle, tone: .signal, compact: true)
-                            Text("PCI \(item.pciDisplay) · ARFCN \(String(item.arfcn))")
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                .foregroundStyle(LiquidTokens.ink)
-                            Spacer()
-                            Button { presentCellEditor(item) } label: {
-                                Image(systemName: "pencil").font(.system(size: 10.5))
-                            }
-                            .buttonStyle(LiquidButtonStyle(.ghost, size: .iconSm, pill: true))
-                            .disabled(!canConfigureLocks)
+                    VStack(spacing: 0) {
+                        ForEach(lockedList) { item in
+                            HStack(spacing: 8) {
+                                LiquidBadge(item.techTitle, tone: .signal, compact: true)
+                                Text("PCI \(item.pciDisplay) · ARFCN \(String(item.arfcn))")
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(LiquidTokens.ink)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Button { presentCellEditor(item) } label: {
+                                    Image(systemName: "pencil").font(.system(size: 10))
+                                }
+                                .buttonStyle(LiquidButtonStyle(.ghost, size: .iconSm, pill: true))
+                                .disabled(!canConfigureLocks)
 
-                            Button { model.deleteLockedCell(item) } label: {
-                                Image(systemName: "trash").font(.system(size: 10.5))
+                                Button { model.deleteLockedCell(item) } label: {
+                                    Image(systemName: "trash").font(.system(size: 10))
+                                }
+                                .buttonStyle(LiquidButtonStyle(.ghost, size: .iconSm, pill: true))
+                                .disabled(!canConfigureLocks)
                             }
-                            .buttonStyle(LiquidButtonStyle(.ghost, size: .iconSm, pill: true))
-                            .disabled(!canConfigureLocks)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            if item.id != lockedList.last?.id {
+                                LiquidSeparator(leadingInset: 9, trailingInset: 9)
+                            }
                         }
-                        .padding(.vertical, 2)
                     }
                 }
             }
+            .background(LiquidTokens.canvasOpaque, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LiquidTokens.border, lineWidth: 0.75))
 
             if let reason = lockState?.configurationBlockedReason {
                 LiquidAlert(.warning, message: reason)
@@ -542,7 +572,7 @@ public struct DesktopCellularView: View {
                 Button(L10n.t("全部关闭并修复", "Disable All & Fix")) {
                     model.disableLocks()
                 }
-                .buttonStyle(LiquidButtonStyle(.destructiveGlass, size: .sm, fullWidth: true, pill: true))
+                .buttonStyle(LiquidButtonStyle(.destructiveGlass, size: .xs, fullWidth: true, pill: true))
                 .disabled(!data.isLive || model.lockBusy)
             }
         }
@@ -555,7 +585,7 @@ public struct DesktopCellularView: View {
         let bandsDirty = selectedLTEBands != Set(effectiveLockState.lteBands)
             || selectedNRBands != Set(effectiveLockState.nrBands)
 
-        return LiquidCard(padding: 12, spacing: 8, fillHeight: true) {
+        return LiquidCard(padding: 11, spacing: 6, fillHeight: true) {
             HStack(spacing: 6) {
                 PanelHeading(L10n.t("频段锁定矩阵", "Band Lock Matrix"))
                 Text(L10n.t("· 已选 \(selectedLTEBands.count) LTE / \(selectedNRBands.count) NR",
@@ -610,11 +640,11 @@ public struct DesktopCellularView: View {
                           supported: [Int]) -> some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 5), count: 7)
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 9.5, weight: .semibold))
                 .foregroundStyle(LiquidTokens.inkTertiary)
-            LazyVGrid(columns: columns, spacing: 5) {
+            LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(supported, id: \.self) { band in
                     let on = selection.wrappedValue.contains(band)
                     Button {
@@ -622,10 +652,10 @@ public struct DesktopCellularView: View {
                         else { selection.wrappedValue.insert(band) }
                     } label: {
                         Text("\(prefix)\(band)")
-                            .font(.system(size: 10.5, weight: on ? .bold : .medium, design: .monospaced))
+                            .font(.system(size: 10, weight: on ? .bold : .medium, design: .monospaced))
                             .foregroundStyle(on ? LiquidTokens.signalForeground : LiquidTokens.ink)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 24)
+                            .frame(height: 22)
                             .background(on ? LiquidTokens.signal : LiquidTokens.inputBackground, in: shape)
                             .overlay(shape.strokeBorder(on ? LiquidTokens.signal : LiquidTokens.border, lineWidth: 0.85))
                     }
@@ -2036,7 +2066,7 @@ public struct DesktopSettingsSheet: View {
     }
 
     public static let sheetWidth: CGFloat = 680
-    public static let sheetHeight: CGFloat = 512
+    public static let sheetHeight: CGFloat = 478
 
     @Bindable public var model: ShellModel
     @Environment(\.dismiss) private var dismiss
@@ -2167,12 +2197,12 @@ public struct DesktopSettingsSheet: View {
         .background(LiquidTokens.glassChrome)
     }
 
-    // MARK: - Tab 1: General & Session
+    // MARK: - Tab 1: General & Session (Zero Redundant Cross-Tab Jump Buttons)
 
     private var generalTabContent: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 11) {
             aboutHeroCard
-            preferencesCard
+            languageCard
             SettingsSessionCard(model: model) {
                 model.desktopSettingsPresented = false
                 dismiss()
@@ -2184,13 +2214,13 @@ public struct DesktopSettingsSheet: View {
 
     private var aboutHeroCard: some View {
         let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1"
-        return LiquidCard(padding: 13, spacing: 0) {
+        return LiquidCard(padding: 14, spacing: 0) {
             HStack(spacing: 13) {
-                AppBrandLogo(size: 44)
-                VStack(alignment: .leading, spacing: 4) {
+                AppBrandLogo(size: 46)
+                VStack(alignment: .leading, spacing: 4.5) {
                     HStack(spacing: 7) {
                         Text("FiberHome CPE Manager")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(LiquidTokens.ink)
                         LiquidBadge("v\(version)", tone: .signal, compact: true)
                     }
@@ -2218,44 +2248,12 @@ public struct DesktopSettingsSheet: View {
         }
     }
 
-    private var preferencesCard: some View {
-        let swatches = LiquidTokens.presetSwatches(for: model.themePreset, custom: model.customThemeColors)
-        return LiquidCard(padding: 13, spacing: 10) {
-            PanelHeading(L10n.t("界面与偏好", "Interface & Preferences"))
-
+    private var languageCard: some View {
+        LiquidCard(padding: 14, spacing: 0) {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2.5) {
-                    Text(L10n.t("明暗外观", "Appearance"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(LiquidTokens.ink)
-                    Text(L10n.t("跟随 macOS 系统外观，或固定浅色 / 深色模式。",
-                                "Follow macOS appearance or pin Light / Dark mode."))
-                        .font(Theme.footnote)
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                LiquidSegmentedControl(
-                    items: DesktopAppearance.allCases.map { .init(id: $0, title: $0.title) },
-                    selection: Binding(
-                        get: { appearance },
-                        set: { next in
-                            appearance = next
-                            next.apply()
-                        }
-                    ),
-                    height: 26,
-                    animated: false
-                )
-                .frame(width: 224)
-            }
-
-            LiquidSeparator()
-
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2.5) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(L10n.t("界面语言", "Display Language"))
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(LiquidTokens.ink)
                     Text(L10n.t("切换语言后桌面窗口与小组件立即生效。",
                                 "Updates immediately across the desktop window and widgets."))
@@ -2266,43 +2264,6 @@ public struct DesktopSettingsSheet: View {
                 Spacer(minLength: 8)
                 LanguageSwitcher(compact: true)
                     .frame(width: 224)
-            }
-
-            LiquidSeparator()
-
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(L10n.t("当前主题配色", "Active Theme"))
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(LiquidTokens.ink)
-                        LiquidBadge(model.themePreset.title, tone: .signal, compact: true)
-                    }
-                    HStack(spacing: 7) {
-                        HStack(spacing: -3) {
-                            swatchDot(swatches.canvas)
-                            swatchDot(swatches.pastel)
-                            swatchDot(swatches.solid)
-                            swatchDot(swatches.analog)
-                        }
-                        Text(model.themePreset.subtitle)
-                            .font(Theme.footnote)
-                            .foregroundStyle(LiquidTokens.inkSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                Button {
-                    route = .theme
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(L10n.t("选择主题", "Choose Theme"))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(LiquidTokens.inkTertiary)
-                    }
-                }
-                .buttonStyle(LiquidButtonStyle(.secondary, size: .sm, pill: true))
             }
         }
     }
@@ -2337,13 +2298,44 @@ public struct DesktopSettingsSheet: View {
         }
     }
 
-    // MARK: - Tab 2: Appearance & Theme Presets
+    // MARK: - Tab 2: Appearance Mode & Theme Presets (Zero Redundant Studio Jump Card)
 
     private var appearanceTabContent: some View {
-        let customSwatches = LiquidTokens.presetSwatches(for: .custom, custom: model.customThemeColors)
-        let isCustom = model.themePreset == .custom
+        VStack(spacing: 10) {
+            LiquidCard(padding: 12, spacing: 0) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        HStack(spacing: 6) {
+                            Text(L10n.t("明暗外观", "Appearance Mode"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(LiquidTokens.ink)
+                            if model.themePreset == .custom {
+                                LiquidBadge(L10n.t("当前使用手动调色", "Custom Studio Active"), tone: .signal, compact: true)
+                            }
+                        }
+                        Text(L10n.t("跟随 macOS 系统外观，或固定浅色 / 深色界面。",
+                                    "Follow macOS appearance or pin Light / Dark mode."))
+                            .font(Theme.footnote)
+                            .foregroundStyle(LiquidTokens.inkSecondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    LiquidSegmentedControl(
+                        items: DesktopAppearance.allCases.map { .init(id: $0, title: $0.title) },
+                        selection: Binding(
+                            get: { appearance },
+                            set: { next in
+                                appearance = next
+                                next.apply()
+                            }
+                        ),
+                        height: 26,
+                        animated: false
+                    )
+                    .frame(width: 224)
+                }
+            }
 
-        return VStack(spacing: 10) {
             // 2×2 symmetrical gallery with miniature desktop window previews
             HStack(alignment: .top, spacing: 10) {
                 themePresetTile(.chatGPTGlass)
@@ -2356,52 +2348,6 @@ public struct DesktopSettingsSheet: View {
                 themePresetTile(.quietQuartz)
             }
             .fixedSize(horizontal: false, vertical: true)
-
-            // Custom Color Studio entry banner
-            LiquidCard(padding: 13, spacing: 0) {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(isCustom ? LiquidTokens.signalFill : LiquidTokens.well)
-                            .frame(width: 36, height: 36)
-                        Image(systemName: "eyedropper.halffull")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(isCustom ? LiquidTokens.signalInk : LiquidTokens.inkSecondary)
-                    }
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        HStack(spacing: 6) {
-                            Text(L10n.t("手动调色工作室", "Manual Color Studio"))
-                                .font(.system(size: 12.5, weight: .bold))
-                                .foregroundStyle(LiquidTokens.ink)
-                            if isCustom {
-                                LiquidBadge(L10n.t("使用中", "Active"), tone: .signal, compact: true)
-                            }
-                        }
-                        Text(L10n.t("独立精调浅色与深色模式下的全部 14 项色彩令牌，支持 WCAG 对比度实时校验。",
-                                    "Fine-tune all 14 Light & Dark UI color tokens with live WCAG contrast checks."))
-                            .font(Theme.footnote)
-                            .foregroundStyle(LiquidTokens.inkSecondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    HStack(spacing: -3) {
-                        swatchDot(customSwatches.canvas)
-                        swatchDot(customSwatches.pastel)
-                        swatchDot(customSwatches.solid)
-                        swatchDot(customSwatches.analog)
-                    }
-                    Button {
-                        route = .manual
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(L10n.t("打开调色板", "Open Studio"))
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .bold))
-                        }
-                    }
-                    .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
-                }
-            }
         }
     }
 
@@ -2526,7 +2472,7 @@ public struct DesktopSettingsSheet: View {
             }
         }
         .padding(7)
-        .frame(height: 94)
+        .frame(height: 92)
         .background(swatches.canvas, in: frameShape)
         .overlay(frameShape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
     }
@@ -2592,7 +2538,7 @@ public struct DesktopSettingsSheet: View {
 
             // 50/50 Equal-Height 2-Column Token Grid (7 tokens left | 7 tokens right = all 14 tokens)
             HStack(alignment: .top, spacing: 10) {
-                LiquidCard(padding: 11, spacing: 5, fillHeight: true) {
+                LiquidCard(padding: 10, spacing: 4, fillHeight: true) {
                     PanelHeading(L10n.t("表面与边框", "Surfaces & Borders"))
                     LiquidSeparator()
                     manualColorRow(L10n.t("画布背景", "Canvas"), keyPath: \.canvas)
@@ -2611,7 +2557,7 @@ public struct DesktopSettingsSheet: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                LiquidCard(padding: 11, spacing: 5, fillHeight: true) {
+                LiquidCard(padding: 10, spacing: 4, fillHeight: true) {
                     PanelHeading(L10n.t("文字、强调与状态", "Accents & Status"))
                     LiquidSeparator()
                     manualColorRow(L10n.t("次级文字色", "Secondary Text"), keyPath: \.inkSecondary)
@@ -2770,7 +2716,7 @@ public struct DesktopSettingsSheet: View {
                 .labelsHidden()
                 .fixedSize()
         }
-        .frame(height: 23)
+        .frame(height: 21)
     }
 
     private func swatchDot(_ color: Color, size: CGFloat = 13) -> some View {
