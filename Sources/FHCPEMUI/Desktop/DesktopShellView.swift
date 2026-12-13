@@ -173,19 +173,21 @@ public struct DesktopShellView: View {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
                     SidebarNavGroup(
-                        title: L10n.t("导航", "Navigation"),
                         sections: [.overview, .sms, .cellular, .devices, .router],
                         model: model
                     )
                 }
                 .padding(.horizontal, 12)
-                .padding(.top, 2)
             }
             .scrollIndicators(.hidden)
 
             Spacer(minLength: 8)
 
-            SidebarDeviceStatusCard(model: model)
+            SidebarSpecsCard(model: model)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+
+            SidebarModelCard(model: model)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
 
@@ -453,7 +455,6 @@ private struct DesktopSidebarRow: View {
 }
 
 private struct SidebarNavGroup: View {
-    let title: String
     let sections: [DesktopSection]
     let model: ShellModel
 
@@ -483,12 +484,6 @@ private struct SidebarNavGroup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(LiquidTokens.inkTertiary)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 2)
-
             ForEach(sections) { section in
                 DesktopSidebarRow(
                     section: section,
@@ -502,9 +497,9 @@ private struct SidebarNavGroup: View {
     }
 }
 
-/// Unified lower-sidebar device card merging model identity, LAN/band status, both WAN IPs,
-/// firmware version, lock mode, temperature, and uptime so they remain visible on every page.
-private struct SidebarDeviceStatusCard: View {
+/// Lower-sidebar telemetry card grouping firmware/lock, temperature/uptime, and dual-WAN IPs
+/// into three clearly divided sections inside one unified container.
+private struct SidebarSpecsCard: View {
     let model: ShellModel
 
     var body: some View {
@@ -518,72 +513,48 @@ private struct SidebarDeviceStatusCard: View {
             ? (data.ethernetConnected ? L10n.t("已连接", "Connected") : L10n.t("未接入", "Unplugged"))
             : "—")
 
-        VStack(alignment: .leading, spacing: 5.5) {
-            VStack(spacing: 4.5) {
-                row(L10n.t("固件", "Firmware"),
-                    data.isLive ? (data.snapshot?.firmware ?? "—") : "—",
-                    mono: true, muted: !data.isLive)
-                LiquidSeparator()
-                row(L10n.t("选网", "Lock"),
-                    data.isLive ? lockTitle : "—",
-                    mono: false, muted: !data.isLive)
-                LiquidSeparator()
-                row(L10n.t("温度", "Temp"),
-                    data.isLive ? (data.snapshot?.temperature.map { "\($0) °C" } ?? "—") : "—",
-                    mono: true, muted: !data.isLive || data.snapshot?.temperature == nil)
-                LiquidSeparator()
-                row(L10n.t("运行", "Uptime"),
-                    data.uptimeText ?? "—",
-                    mono: false, muted: data.uptimeText == nil)
-                LiquidSeparator()
-                row(L10n.t("蜂窝上行", "Cell WAN"), cellularWANText,
-                    mono: data.wanAddress != nil, muted: data.wanAddress == nil, selectable: data.wanAddress != nil)
-                LiquidSeparator()
-                row(L10n.t("以太网上行", "Eth WAN"), ethernetWANText,
-                    mono: data.ethernetAddress != nil, muted: data.ethernetAddress == nil, selectable: data.ethernetAddress != nil)
-            }
-
+        VStack(spacing: 4.5) {
+            // Group 1: Firmware & Lock Mode
+            row(L10n.t("固件", "Firmware"),
+                data.isLive ? (data.snapshot?.firmware ?? "—") : "—",
+                mono: true, muted: !data.isLive)
             LiquidSeparator()
+            row(L10n.t("选网", "Lock"),
+                data.isLive ? lockTitle : "—",
+                mono: false, muted: !data.isLive)
 
-            VStack(alignment: .leading, spacing: 3.5) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(data.isLive ? data.model : "FiberHome CPE")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(LiquidTokens.ink)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer(minLength: 4)
-                    HStack(spacing: 4.5) {
-                        StatusDot(data.isLive ? .positive : (data.connected ? .warning : .negative), size: 5.5)
-                        Text(data.statusText)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(data.isLive ? LiquidTokens.inkSecondary : LiquidTokens.inkTertiary)
-                            .lineLimit(1)
-                    }
-                    .fixedSize()
-                }
+            groupDivider
 
-                HStack(spacing: 6) {
-                    Text(model.lanAddress.isEmpty ? model.draftAddress : model.lanAddress)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                        .lineLimit(1)
-                        .textSelection(.enabled)
-                    Spacer(minLength: 4)
-                    if data.isLive, data.hasCellularSignal {
-                        Text(data.bandText == "—" ? data.network : "\(data.network) · \(data.bandText)")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(LiquidTokens.signalInk)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                }
-            }
+            // Group 2: Temperature & Uptime
+            row(L10n.t("温度", "Temp"),
+                data.isLive ? (data.snapshot?.temperature.map { "\($0) °C" } ?? "—") : "—",
+                mono: true, muted: !data.isLive || data.snapshot?.temperature == nil)
+            LiquidSeparator()
+            row(L10n.t("运行时间", "Uptime"),
+                data.uptimeText ?? "—",
+                mono: false, muted: data.uptimeText == nil)
+
+            groupDivider
+
+            // Group 3: Cellular & Ethernet WAN IPs
+            row(L10n.t("蜂窝上行", "Cell WAN"), cellularWANText,
+                mono: data.wanAddress != nil, muted: data.wanAddress == nil, selectable: data.wanAddress != nil)
+            LiquidSeparator()
+            row(L10n.t("以太网上行", "Eth WAN"), ethernetWANText,
+                mono: data.ethernetAddress != nil, muted: data.ethernetAddress == nil, selectable: data.ethernetAddress != nil)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(LiquidTokens.card, in: shape)
         .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+    }
+
+    private var groupDivider: some View {
+        Rectangle()
+            .fill(LiquidTokens.borderStrong)
+            .frame(height: 1.75)
+            .padding(.vertical, 2)
     }
 
     @ViewBuilder
@@ -607,6 +578,55 @@ private struct SidebarDeviceStatusCard: View {
                 valueView
             }
         }
+    }
+}
+
+/// Standalone lower-sidebar device identity card matching the width of `SidebarSpecsCard`.
+private struct SidebarModelCard: View {
+    let model: ShellModel
+
+    var body: some View {
+        let data = model.data
+        let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.insetCard, style: .continuous)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(data.isLive ? data.model : "FiberHome CPE")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(LiquidTokens.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                HStack(spacing: 4.5) {
+                    StatusDot(data.isLive ? .positive : (data.connected ? .warning : .negative), size: 5.5)
+                    Text(data.statusText)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(data.isLive ? LiquidTokens.inkSecondary : LiquidTokens.inkTertiary)
+                        .lineLimit(1)
+                }
+                .fixedSize()
+            }
+
+            HStack(spacing: 6) {
+                Text(model.lanAddress.isEmpty ? model.draftAddress : model.lanAddress)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(LiquidTokens.inkSecondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
+                Spacer(minLength: 4)
+                if data.isLive, data.hasCellularSignal {
+                    Text(data.bandText == "—" ? data.network : "\(data.network) · \(data.bandText)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(LiquidTokens.signalInk)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8.5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LiquidTokens.card, in: shape)
+        .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
     }
 }
 
