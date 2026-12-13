@@ -540,7 +540,7 @@ public struct VisualEffectBackground: NSViewRepresentable {
     }
 
     public func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        view.material = material
-        view.state = .active
+        if view.material != material { view.material = material }
+        if view.state != .active { view.state = .active }
     }
 }

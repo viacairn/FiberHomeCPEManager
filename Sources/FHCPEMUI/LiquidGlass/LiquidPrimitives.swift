@@ -167,7 +167,9 @@ public struct LiquidCard<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
         .background {
             ZStack {
-                shape.fill(LiquidTokens.card)
+                shape
+                    .fill(LiquidTokens.card)
+                    .shadow(color: LiquidTokens.shadow, radius: 5, x: 0, y: 2)
                 if let tint {
                     shape.fill(tint)
                 }
@@ -182,7 +184,6 @@ public struct LiquidCard<Content: View>: View {
             shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75)
                 .allowsHitTesting(false)
         )
-        .shadow(color: LiquidTokens.shadow, radius: 5, x: 0, y: 2)
     }
 }
 
@@ -223,7 +224,9 @@ public struct LiquidHeroPrism<Content: View>: View {
         .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .topLeading)
         .background {
             ZStack {
-                shape.fill(LiquidTokens.cardProminent)
+                shape
+                    .fill(LiquidTokens.cardProminent)
+                    .shadow(color: LiquidTokens.shadow, radius: 6, x: 0, y: 2)
                 LinearGradient(
                     colors: [
                         LiquidTokens.specularTop.opacity(0.18),
@@ -247,7 +250,6 @@ public struct LiquidHeroPrism<Content: View>: View {
                 )
                 .allowsHitTesting(false)
         )
-        .shadow(color: LiquidTokens.shadow, radius: 6, x: 0, y: 2)
     }
 }
 
@@ -411,7 +413,6 @@ public struct LiquidButtonStyle: ButtonStyle {
             styledBody
                 .scaleEffect(pressed && enabled ? 0.975 : 1.0)
                 .opacity(pressed && enabled ? 0.90 : 1.0)
-                .animation(.easeOut(duration: 0.12), value: hovering)
                 .animation(.easeOut(duration: 0.09), value: pressed)
                 .onHover { hovering = $0 }
         }
@@ -425,19 +426,20 @@ public struct LiquidButtonStyle: ButtonStyle {
                 .frame(maxWidth: fullWidth ? .infinity : nil)
                 .contentShape(shape)
 
-            if #available(macOS 26.0, *), glassEnabled, !reduceTransparency, enabled,
+            if #available(macOS 26.0, *), glassEnabled, !reduceTransparency,
                variant == .glass || variant == .destructiveGlass {
                 label
                     .glassEffect(
                         variant == .destructiveGlass
-                            ? .regular.tint(LiquidTokens.vermilion.opacity(0.16)).interactive()
-                            : .regular.interactive(),
+                            ? .regular.tint(LiquidTokens.vermilion.opacity(0.16)).interactive(enabled)
+                            : .regular.interactive(enabled),
                         in: shape
                     )
                     .overlay(
                         shape.strokeBorder(borderColor, lineWidth: 0.75)
                             .allowsHitTesting(false)
                     )
+                    .opacity(enabled ? 1.0 : 0.48)
             } else {
                 label
                     .background {

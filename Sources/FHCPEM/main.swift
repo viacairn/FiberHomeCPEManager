@@ -1329,7 +1329,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do {
                 let reservations = try await session.readReservations()
                 guard self.isCurrent(id, epoch: epoch) else { return }
-                self.model.reservations = reservations
+                if self.model.reservations != reservations {
+                    self.model.reservations = reservations
+                }
             } catch {
                 self.handleSessionFailure(error, id: id, epoch: epoch)
             }
@@ -1372,7 +1374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard isCurrent(id, epoch: epoch) else { return }
             apply(reading)
             stale = false
-            model.data.connected = true
+            if !model.data.connected { model.data.connected = true }
             publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: language))
             let controlsVisible = (popoverVisible && model.route == .main && model.tab == 2)
                 || (desktopWindowVisible && model.route != .connect && (model.desktopSection == .router || model.desktopSection == .cellular))
@@ -1420,9 +1422,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ? servingOnly(reading.snapshot)
             : reading.snapshot.cells
         if model.cells != nextCells { model.cells = nextCells }
-        model.lockMode = model.radioLocks?.mode ?? reading.snapshot.lockMode
-        model.lanAddress = currentCredentials.flatMap { try? DeviceAddress($0.address).hostText } ?? ""
-        model.statusMessage = nil
+        let nextLockMode = model.radioLocks?.mode ?? reading.snapshot.lockMode
+        if model.lockMode != nextLockMode { model.lockMode = nextLockMode }
+        let nextLanAddress = currentCredentials.flatMap { try? DeviceAddress($0.address).hostText } ?? ""
+        if model.lanAddress != nextLanAddress { model.lanAddress = nextLanAddress }
+        if model.statusMessage != nil { model.statusMessage = nil }
         onStatusItemNeedsUpdate?()
         // Prime the in-memory controls state as soon as this connection is usable.
         // The first Controls click must not be the first mobile-network API request.
@@ -1563,9 +1567,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let threads = try await session.threads()
                 guard self.isCurrent(id, epoch: epoch), self.model.data.isLive else { return }
                 let merged = SMSThreadMerge.merge(threads: threads, keepingLocal: self.model.threads)
-                if self.model.threads != merged { self.model.threads = merged }
+                let changed = self.model.threads != merged
+                if changed { self.model.threads = merged }
                 self.lastSMSReadAt = Date()
-                self.model.smsLastSync = self.lastSMSReadAt
+                if changed || self.model.smsLastSync == nil || !request.quiet {
+                    self.model.smsLastSync = self.lastSMSReadAt
+                }
                 self.markVisibleThreadRead()
             } catch {
                 guard self.isCurrent(id, epoch: epoch) else { return }
@@ -1844,27 +1851,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func reloadRadioLocks() {
+    private func reloadRadioLocks(quiet: Bool = true) {
         guard let session, let id = activeSessionID, model.data.isLive,
               !radioReadInFlight, !model.lockBusy else { return }
         let epoch = dataEpoch
         radioReadGeneration += 1
         let readGeneration = radioReadGeneration
         radioReadInFlight = true
-        model.lockBusy = true
+        let showBusy = !quiet || model.radioLocks == nil
+        if showBusy { model.lockBusy = true }
         Task { [weak self] in
             guard let self else { return }
             do {
                 let locks = try await session.readRadioLocks()
                 guard self.isCurrent(id, epoch: epoch), readGeneration == self.radioReadGeneration else { return }
                 self.radioReadInFlight = false
-                self.model.lockBusy = false
-                self.model.radioLocks = locks; self.model.lockMode = locks.mode
+                if showBusy && self.model.lockBusy { self.model.lockBusy = false }
+                if self.model.radioLocks != locks { self.model.radioLocks = locks }
+                if self.model.lockMode != locks.mode { self.model.lockMode = locks.mode }
             } catch {
                 guard self.isCurrent(id, epoch: epoch), readGeneration == self.radioReadGeneration else { return }
                 self.radioReadInFlight = false
-                self.model.lockBusy = false
+                if showBusy && self.model.lockBusy { self.model.lockBusy = false }
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                if quiet && self.model.radioLocks != nil { return }
                 self.model.radioLocks = nil; self.model.lockMode = .unknown
                 self.model.notices.show(L10n.format("锁定配置读取失败：%@", "Failed to read radio locks: %@", error.localizedDescription), tone: .error)
             }
@@ -1882,7 +1892,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: Mobile network, DDNS, port mapping
 
     private func updateAdvancedBusy() {
-        model.advancedBusy = ddnsReadInFlight || portMappingReadInFlight || advancedMutationInFlight
+        let next = advancedMutationInFlight
+            || (!model.ddnsLoaded && ddnsReadInFlight)
+            || (!model.portMappingsLoaded && portMappingReadInFlight)
+        if model.advancedBusy != next {
+            model.advancedBusy = next
+        }
     }
 
     private func reloadMobileNetwork() {
@@ -1931,10 +1946,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let entries = try await session.readDDNS()
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 self.ddnsReadInFlight = false
+                if self.model.wanConnections != wans { self.model.wanConnections = wans }
+                if self.model.ddnsEntries != entries { self.model.ddnsEntries = entries }
+                if !self.model.ddnsLoaded { self.model.ddnsLoaded = true }
                 self.updateAdvancedBusy()
-                self.model.wanConnections = wans
-                self.model.ddnsEntries = entries
-                self.model.ddnsLoaded = true
             } catch {
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 self.ddnsReadInFlight = false
@@ -1960,10 +1975,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let entries = try await session.readPortMappings()
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 self.portMappingReadInFlight = false
+                if self.model.wanConnections != wans { self.model.wanConnections = wans }
+                if self.model.portMappings != entries { self.model.portMappings = entries }
+                if !self.model.portMappingsLoaded { self.model.portMappingsLoaded = true }
                 self.updateAdvancedBusy()
-                self.model.wanConnections = wans
-                self.model.portMappings = entries
-                self.model.portMappingsLoaded = true
             } catch {
                 guard self.isCurrent(id, epoch: epoch) else { return }
                 self.portMappingReadInFlight = false

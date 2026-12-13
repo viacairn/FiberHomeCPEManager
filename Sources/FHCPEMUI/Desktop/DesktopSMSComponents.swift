@@ -19,7 +19,9 @@ struct SMSMessageBubble: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8.5)
                     .background(
-                        bubbleShape.fill(message.isSent ? LiquidTokens.signal : LiquidTokens.cardProminent)
+                        bubbleShape
+                            .fill(message.isSent ? LiquidTokens.signal : LiquidTokens.cardProminent)
+                            .shadow(color: LiquidTokens.shadow, radius: 3, x: 0, y: 1)
                     )
                     .overlay(
                         bubbleShape.strokeBorder(
@@ -27,7 +29,6 @@ struct SMSMessageBubble: View {
                             lineWidth: 0.85
                         )
                     )
-                    .shadow(color: LiquidTokens.shadow, radius: 3, x: 0, y: 1)
                     .foregroundStyle(message.isSent ? LiquidTokens.signalForeground : LiquidTokens.ink)
                 HStack(spacing: 4) {
                     if message.isSent {

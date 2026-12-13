@@ -136,6 +136,7 @@ public struct LiquidSwitchStyle: ToggleStyle {
                         .shadow(color: Color.black.opacity(0.20), radius: 1.5, x: 0, y: 0.5)
                         .padding(2)
                 }
+                .animation(.spring(response: 0.22, dampingFraction: 0.84), value: on)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)

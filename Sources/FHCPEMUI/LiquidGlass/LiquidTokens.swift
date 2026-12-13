@@ -332,12 +332,137 @@ public enum DesktopAppearance: String, CaseIterable, Identifiable, Sendable {
 
 /// Live-switchable Liquid Glass & Soft Pastel design tokens supporting 4 presets + Manual Custom studio.
 public enum LiquidTokens {
+    fileprivate struct ResolvedColors {
+        let canvas: Color
+        let canvasOpaque: Color
+        let ambientTeal: Color
+        let ambientSapphire: Color
+        let glassChrome: Color
+        let glassCapsule: Color
+        let card: Color
+        let cardProminent: Color
+        let cardHover: Color
+        let well: Color
+        let controlFill: Color
+        let controlHover: Color
+        let inputBackground: Color
+        let specularTop: Color
+        let specularBottom: Color
+        let border: Color
+        let borderStrong: Color
+        let focusRing: Color
+        let shadow: Color
+        let floatingShadow: Color
+        let ink: Color
+        let inkSecondary: Color
+        let inkTertiary: Color
+        let signal: Color
+        let signalHover: Color
+        let signalInk: Color
+        let signalFill: Color
+        let signalBorder: Color
+        let signalForeground: Color
+        let wavelength: Color
+        let wavelengthHover: Color
+        let wavelengthInk: Color
+        let wavelengthFill: Color
+        let wavelengthBorder: Color
+        let jadeInk: Color
+        let jadeFill: Color
+        let jadeBorder: Color
+        let ochreInk: Color
+        let ochreFill: Color
+        let ochreBorder: Color
+        let vermilion: Color
+        let vermilionHover: Color
+        let vermilionInk: Color
+        let vermilionFill: Color
+        let vermilionBorder: Color
+
+        init(preset: AppThemePreset, custom: CustomThemeColors) {
+            let pal = LiquidThemePalette.palette(for: preset, custom: custom)
+            let l = pal.light
+            let d = pal.dark
+            func pair(_ lf: (UInt32, CGFloat), _ df: (UInt32, CGFloat)) -> Color {
+                LiquidTokens.dynamic(light: LiquidTokens.hex(lf.0, alpha: lf.1),
+                                     dark: LiquidTokens.hex(df.0, alpha: df.1))
+            }
+            func solid(_ lHex: UInt32, _ dHex: UInt32, alpha: CGFloat = 1.0) -> Color {
+                pair((lHex, alpha), (dHex, alpha))
+            }
+            canvas = solid(l.canvas, d.canvas, alpha: 0.96)
+            canvasOpaque = solid(l.canvas, d.canvas, alpha: 1.0)
+            ambientTeal = pair((l.ambientPrimary, l.ambientPrimaryAlpha), (d.ambientPrimary, d.ambientPrimaryAlpha))
+            ambientSapphire = pair((l.ambientSecondary, l.ambientSecondaryAlpha), (d.ambientSecondary, d.ambientSecondaryAlpha))
+            glassChrome = solid(l.glassChrome, d.glassChrome, alpha: 0.90)
+            glassCapsule = solid(l.glassCapsule, d.glassCapsule, alpha: 0.90)
+            card = solid(l.card, d.card, alpha: 0.94)
+            cardProminent = solid(l.cardProminent, d.cardProminent, alpha: 0.98)
+            cardHover = solid(l.cardHover, d.cardHover, alpha: 0.96)
+            well = solid(l.well, d.well, alpha: 0.76)
+            controlFill = solid(l.controlFill, d.controlFill, alpha: 0.92)
+            controlHover = solid(l.controlHover, d.controlHover, alpha: 0.96)
+            inputBackground = solid(l.inputBackground, d.inputBackground, alpha: 0.96)
+            specularTop = pair((l.specularTop, l.specularTopAlpha), (d.specularTop, d.specularTopAlpha))
+            specularBottom = pair((l.specularBottom, l.specularBottomAlpha), (d.specularBottom, d.specularBottomAlpha))
+            border = solid(l.border, d.border, alpha: 0.92)
+            borderStrong = solid(l.borderStrong, d.borderStrong, alpha: 0.94)
+            focusRing = solid(l.signal, d.signal, alpha: 0.28)
+            shadow = pair((l.specularBottom, l.specularBottomAlpha), (d.specularBottom, d.specularBottomAlpha))
+            floatingShadow = pair((l.specularBottom, 0.09), (d.specularBottom, 0.52))
+            ink = solid(l.ink, d.ink)
+            inkSecondary = solid(l.inkSecondary, d.inkSecondary)
+            inkTertiary = solid(l.inkTertiary, d.inkTertiary)
+            signal = solid(l.signal, d.signal)
+            signalHover = solid(l.signalHover, d.signalHover)
+            signalInk = solid(l.signalInk, d.signalInk)
+            signalFill = pair((l.signalFill, l.signalFillAlpha), (d.signalFill, d.signalFillAlpha))
+            signalBorder = solid(l.signalBorder, d.signalBorder, alpha: 0.80)
+            signalForeground = solid(l.signalForeground, d.signalForeground)
+            wavelength = solid(l.wavelength, d.wavelength)
+            wavelengthHover = solid(l.wavelengthHover, d.wavelengthHover)
+            wavelengthInk = solid(l.wavelengthInk, d.wavelengthInk)
+            wavelengthFill = pair((l.wavelengthFill, l.wavelengthFillAlpha), (d.wavelengthFill, d.wavelengthFillAlpha))
+            wavelengthBorder = solid(l.wavelengthBorder, d.wavelengthBorder, alpha: 0.78)
+            jadeInk = solid(l.signalInk, d.signalInk)
+            jadeFill = solid(l.signalFill, d.signalFill, alpha: 0.52)
+            jadeBorder = solid(l.signalBorder, d.signalBorder, alpha: 0.72)
+            ochreInk = solid(l.warning, d.warning)
+            ochreFill = pair((l.warning, 0.14), (d.warning, 0.16))
+            ochreBorder = pair((l.warning, 0.34), (d.warning, 0.34))
+            vermilion = solid(l.danger, d.danger)
+            vermilionHover = solid(l.danger, d.danger, alpha: 0.88)
+            vermilionInk = solid(l.danger, d.danger)
+            vermilionFill = pair((l.danger, 0.13), (d.danger, 0.18))
+            vermilionBorder = pair((l.danger, 0.34), (d.danger, 0.36))
+        }
+    }
+
     @Observable fileprivate final class PaletteState {
-        var preset: AppThemePreset = Preferences().themePreset
-        var colors: CustomThemeColors = Preferences().customThemeColors
+        var preset: AppThemePreset {
+            didSet {
+                if oldValue != preset { resolved = ResolvedColors(preset: preset, custom: colors) }
+            }
+        }
+        var colors: CustomThemeColors {
+            didSet {
+                if oldValue != colors { resolved = ResolvedColors(preset: preset, custom: colors) }
+            }
+        }
+        var resolved: ResolvedColors
+
+        init() {
+            let prefs = Preferences()
+            let initialPreset = prefs.themePreset
+            let initialColors = prefs.customThemeColors
+            self.preset = initialPreset
+            self.colors = initialColors
+            self.resolved = ResolvedColors(preset: initialPreset, custom: initialColors)
+        }
     }
 
     private nonisolated(unsafe) static let paletteState = PaletteState()
+    private static let cachedStatusPositiveDot: Color = dynamic(light: hex(0x6BA887), dark: hex(0x7DBB9A))
 
     /// Active theme preset (loaded from user defaults; mutated via `applyTheme(_:customColors:)`).
     public static var currentTheme: AppThemePreset {
@@ -354,9 +479,11 @@ public enum LiquidTokens {
 
     /// Applies a theme preset (and optional manual color table) immediately and notifies all views.
     @MainActor public static func applyTheme(_ preset: AppThemePreset, customColors: CustomThemeColors? = nil) {
-        currentTheme = preset
+        let nextColors = customColors ?? paletteState.colors
+        guard paletteState.preset != preset || paletteState.colors != nextColors else { return }
+        paletteState.preset = preset
         if let customColors {
-            self.customColors = customColors
+            paletteState.colors = customColors
         }
         themeRevision &+= 1
         NotificationCenter.default.post(name: .appThemePresetDidChange, object: preset)
@@ -393,13 +520,6 @@ public enum LiquidTokens {
         })
     }
 
-    private static func themed(_ resolve: @escaping @Sendable (LiquidThemePalette.Mode) -> (UInt32, CGFloat)) -> Color {
-        let pal = LiquidThemePalette.palette(for: currentTheme, custom: customColors)
-        let l = resolve(pal.light)
-        let d = resolve(pal.dark)
-        return dynamic(light: hex(l.0, alpha: l.1), dark: hex(d.0, alpha: d.1))
-    }
-
     /// Preview swatch colors for a given preset (regardless of which preset is currently active).
     public static func swatchColors(for preset: AppThemePreset, custom: CustomThemeColors = LiquidTokens.customColors) -> (canvas: Color, pastel: Color, solid: Color, analog: Color) {
         let pal = LiquidThemePalette.palette(for: preset, custom: custom)
@@ -413,93 +533,76 @@ public enum LiquidTokens {
 
     // MARK: 90% Tinted Neutrals — Atmospheric Canvas & Surfaces
 
-    public static var canvas: Color { themed { ($0.canvas, 0.96) } }
-    public static var canvasOpaque: Color { themed { ($0.canvas, 1.0) } }
-    public static var ambientTeal: Color { themed { ($0.ambientPrimary, $0.ambientPrimaryAlpha) } }
-    public static var ambientSapphire: Color { themed { ($0.ambientSecondary, $0.ambientSecondaryAlpha) } }
+    public static var canvas: Color { paletteState.resolved.canvas }
+    public static var canvasOpaque: Color { paletteState.resolved.canvasOpaque }
+    public static var ambientTeal: Color { paletteState.resolved.ambientTeal }
+    public static var ambientSapphire: Color { paletteState.resolved.ambientSapphire }
 
     // MARK: Liquid Glass & Tinted Surfaces
 
-    public static var glassChrome: Color { themed { ($0.glassChrome, 0.90) } }
-    public static var glassCapsule: Color { themed { ($0.glassCapsule, 0.90) } }
-    public static var card: Color { themed { ($0.card, 0.94) } }
-    public static var cardProminent: Color { themed { ($0.cardProminent, 0.98) } }
-    public static var cardHover: Color { themed { ($0.cardHover, 0.96) } }
-    public static var well: Color { themed { ($0.well, 0.76) } }
-    public static var controlFill: Color { themed { ($0.controlFill, 0.92) } }
-    public static var controlHover: Color { themed { ($0.controlHover, 0.96) } }
-    public static var inputBackground: Color { themed { ($0.inputBackground, 0.96) } }
+    public static var glassChrome: Color { paletteState.resolved.glassChrome }
+    public static var glassCapsule: Color { paletteState.resolved.glassCapsule }
+    public static var card: Color { paletteState.resolved.card }
+    public static var cardProminent: Color { paletteState.resolved.cardProminent }
+    public static var cardHover: Color { paletteState.resolved.cardHover }
+    public static var well: Color { paletteState.resolved.well }
+    public static var controlFill: Color { paletteState.resolved.controlFill }
+    public static var controlHover: Color { paletteState.resolved.controlHover }
+    public static var inputBackground: Color { paletteState.resolved.inputBackground }
 
     // MARK: Specular Rims, Subtle Borders & Soft Elevation
 
-    public static var specularTop: Color { themed { ($0.specularTop, $0.specularTopAlpha) } }
-    public static var specularBottom: Color { themed { ($0.specularBottom, $0.specularBottomAlpha) } }
-    public static var border: Color { themed { ($0.border, 0.92) } }
-    public static var borderStrong: Color { themed { ($0.borderStrong, 0.94) } }
-    public static var focusRing: Color { themed { ($0.signal, 0.28) } }
-    public static var shadow: Color { themed { ($0.specularBottom, $0.specularBottomAlpha) } }
-    public static var floatingShadow: Color {
-        let pal = LiquidThemePalette.palette(for: currentTheme, custom: customColors)
-        return dynamic(light: hex(pal.light.specularBottom, alpha: 0.09), dark: hex(pal.dark.specularBottom, alpha: 0.52))
-    }
+    public static var specularTop: Color { paletteState.resolved.specularTop }
+    public static var specularBottom: Color { paletteState.resolved.specularBottom }
+    public static var border: Color { paletteState.resolved.border }
+    public static var borderStrong: Color { paletteState.resolved.borderStrong }
+    public static var focusRing: Color { paletteState.resolved.focusRing }
+    public static var shadow: Color { paletteState.resolved.shadow }
+    public static var floatingShadow: Color { paletteState.resolved.floatingShadow }
 
     // MARK: Typography Inks
 
-    public static var ink: Color { themed { ($0.ink, 1.0) } }
-    public static var inkSecondary: Color { themed { ($0.inkSecondary, 1.0) } }
-    public static var inkTertiary: Color { themed { ($0.inkTertiary, 1.0) } }
+    public static var ink: Color { paletteState.resolved.ink }
+    public static var inkSecondary: Color { paletteState.resolved.inkSecondary }
+    public static var inkTertiary: Color { paletteState.resolved.inkTertiary }
 
     // MARK: Primary Accent (Solid CTA & Pastel Selection)
 
-    public static var signal: Color { themed { ($0.signal, 1.0) } }
-    public static var signalHover: Color { themed { ($0.signalHover, 1.0) } }
-    public static var signalInk: Color { themed { ($0.signalInk, 1.0) } }
-    public static var signalFill: Color { themed { ($0.signalFill, $0.signalFillAlpha) } }
-    public static var signalBorder: Color { themed { ($0.signalBorder, 0.80) } }
-    public static var signalForeground: Color { themed { ($0.signalForeground, 1.0) } }
+    public static var signal: Color { paletteState.resolved.signal }
+    public static var signalHover: Color { paletteState.resolved.signalHover }
+    public static var signalInk: Color { paletteState.resolved.signalInk }
+    public static var signalFill: Color { paletteState.resolved.signalFill }
+    public static var signalBorder: Color { paletteState.resolved.signalBorder }
+    public static var signalForeground: Color { paletteState.resolved.signalForeground }
 
     // MARK: Analogous Secondary Channel
 
-    public static var wavelength: Color { themed { ($0.wavelength, 1.0) } }
-    public static var wavelengthHover: Color { themed { ($0.wavelengthHover, 1.0) } }
-    public static var wavelengthInk: Color { themed { ($0.wavelengthInk, 1.0) } }
-    public static var wavelengthFill: Color { themed { ($0.wavelengthFill, $0.wavelengthFillAlpha) } }
-    public static var wavelengthBorder: Color { themed { ($0.wavelengthBorder, 0.78) } }
+    public static var wavelength: Color { paletteState.resolved.wavelength }
+    public static var wavelengthHover: Color { paletteState.resolved.wavelengthHover }
+    public static var wavelengthInk: Color { paletteState.resolved.wavelengthInk }
+    public static var wavelengthFill: Color { paletteState.resolved.wavelengthFill }
+    public static var wavelengthBorder: Color { paletteState.resolved.wavelengthBorder }
 
     // MARK: Positive / Healthy Status (Restrained — Zero Dark/Forest Green!)
 
-    public static var jadeInk: Color { themed { ($0.signalInk, 1.0) } }
-    public static var jadeFill: Color { themed { ($0.signalFill, 0.52) } }
-    public static var jadeBorder: Color { themed { ($0.signalBorder, 0.72) } }
+    public static var jadeInk: Color { paletteState.resolved.jadeInk }
+    public static var jadeFill: Color { paletteState.resolved.jadeFill }
+    public static var jadeBorder: Color { paletteState.resolved.jadeBorder }
 
     /// Restrained airy pastel mint-sage reserved strictly for tiny 5–6pt live status dots.
-    public static var statusPositiveDot: Color {
-        dynamic(light: hex(0x6BA887), dark: hex(0x7DBB9A))
-    }
+    public static var statusPositiveDot: Color { cachedStatusPositiveDot }
 
     // MARK: Semantic Warning & Danger (Customizable in Manual Mode)
 
-    public static var ochreInk: Color { themed { ($0.warning, 1.0) } }
-    public static var ochreFill: Color {
-        let pal = LiquidThemePalette.palette(for: currentTheme, custom: customColors)
-        return dynamic(light: hex(pal.light.warning, alpha: 0.14), dark: hex(pal.dark.warning, alpha: 0.16))
-    }
-    public static var ochreBorder: Color {
-        let pal = LiquidThemePalette.palette(for: currentTheme, custom: customColors)
-        return dynamic(light: hex(pal.light.warning, alpha: 0.34), dark: hex(pal.dark.warning, alpha: 0.34))
-    }
+    public static var ochreInk: Color { paletteState.resolved.ochreInk }
+    public static var ochreFill: Color { paletteState.resolved.ochreFill }
+    public static var ochreBorder: Color { paletteState.resolved.ochreBorder }
 
-    public static var vermilion: Color { themed { ($0.danger, 1.0) } }
-    public static var vermilionHover: Color { themed { ($0.danger, 0.88) } }
-    public static var vermilionInk: Color { themed { ($0.danger, 1.0) } }
-    public static var vermilionFill: Color {
-        let pal = LiquidThemePalette.palette(for: currentTheme, custom: customColors)
-        return dynamic(light: hex(pal.light.danger, alpha: 0.13), dark: hex(pal.dark.danger, alpha: 0.18))
-    }
-    public static var vermilionBorder: Color {
-        let pal = LiquidThemePalette.palette(for: currentTheme, custom: customColors)
-        return dynamic(light: hex(pal.light.danger, alpha: 0.34), dark: hex(pal.dark.danger, alpha: 0.36))
-    }
+    public static var vermilion: Color { paletteState.resolved.vermilion }
+    public static var vermilionHover: Color { paletteState.resolved.vermilionHover }
+    public static var vermilionInk: Color { paletteState.resolved.vermilionInk }
+    public static var vermilionFill: Color { paletteState.resolved.vermilionFill }
+    public static var vermilionBorder: Color { paletteState.resolved.vermilionBorder }
 
     // MARK: Concentric Corner Radius Scale
 

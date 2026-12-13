@@ -369,6 +369,12 @@ public struct DesktopCellularView: View {
         let lockedList = effectiveLockState.cells
         let resolvedMode = lockState?.mode ?? model.lockMode
         let hasConflict = lockState?.hasConflict == true
+        let targetAlreadyLocked: Bool = {
+            guard effectiveLockState.cellLockEnabled, let target,
+                  let arfcn = target.channel.flatMap(Int.init), let pci = Int(target.pci) else { return false }
+            let act = target.tech == .nr ? 2 : 1
+            return lockedList.contains { $0.act == act && $0.arfcn == arfcn && $0.pci == pci }
+        }()
 
         return LiquidCard(padding: 12, spacing: 9, fillHeight: true) {
             HStack {
@@ -423,11 +429,15 @@ public struct DesktopCellularView: View {
                     }
                 }
                 Spacer()
-                Button(selectedCell == nil ? L10n.t("锁定当前", "Lock Serving") : L10n.t("锁定所选", "Lock Target")) {
-                    model.applyLock(target)
+                if targetAlreadyLocked {
+                    LiquidBadge(L10n.t("已锁定", "Locked"), tone: .signal, compact: true)
+                } else {
+                    Button(selectedCell == nil ? L10n.t("锁定当前", "Lock Serving") : L10n.t("锁定所选", "Lock Target")) {
+                        model.applyLock(target)
+                    }
+                    .buttonStyle(LiquidButtonStyle(.primary, size: .sm, pill: true))
+                    .disabled(!enabled)
                 }
-                .buttonStyle(LiquidButtonStyle(.primary, size: .sm, pill: true))
-                .disabled(!enabled)
             }
 
             LiquidSeparator()
@@ -479,14 +489,11 @@ public struct DesktopCellularView: View {
             if let reason = lockState?.configurationBlockedReason {
                 LiquidAlert(.warning, message: reason)
             }
-            if effectiveLockState.cellLockEnabled || effectiveLockState.bandLockEnabled {
-                Button(effectiveLockState.hasConflict
-                       ? L10n.t("全部关闭并修复", "Disable All & Fix")
-                       : L10n.t("恢复自动选网", "Restore Automatic Selection")) {
+            if effectiveLockState.hasConflict {
+                Button(L10n.t("全部关闭并修复", "Disable All & Fix")) {
                     model.disableLocks()
                 }
-                .buttonStyle(LiquidButtonStyle(effectiveLockState.hasConflict ? .destructiveGlass : .glass,
-                                               size: .sm, fullWidth: true, pill: true))
+                .buttonStyle(LiquidButtonStyle(.destructiveGlass, size: .sm, fullWidth: true, pill: true))
                 .disabled(!data.isLive || model.lockBusy)
             }
         }
@@ -496,15 +503,18 @@ public struct DesktopCellularView: View {
         let valid = (!selectedLTEBands.isEmpty || !selectedNRBands.isEmpty) &&
             selectedLTEBands.isSubset(of: effectiveLockState.supportedLTEBands) &&
             selectedNRBands.isSubset(of: effectiveLockState.supportedNRBands)
+        let bandsDirty = selectedLTEBands != Set(effectiveLockState.lteBands)
+            || selectedNRBands != Set(effectiveLockState.nrBands)
 
         return LiquidCard(padding: 12, spacing: 8, fillHeight: true) {
-            HStack {
+            HStack(spacing: 6) {
                 PanelHeading(L10n.t("频段锁定矩阵", "Band Lock Matrix"))
                 Text(L10n.t("· 已选 \(selectedLTEBands.count) LTE / \(selectedNRBands.count) NR",
                             "· \(selectedLTEBands.count) LTE / \(selectedNRBands.count) NR"))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(LiquidTokens.inkTertiary)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 4)
                 if !selectedLTEBands.isEmpty || !selectedNRBands.isEmpty {
                     Button(L10n.t("清空", "Clear")) {
                         selectedLTEBands.removeAll()
@@ -513,13 +523,17 @@ public struct DesktopCellularView: View {
                     .buttonStyle(LiquidButtonStyle(.ghost, size: .xs, pill: true))
                     .disabled(!canConfigureLocks)
                 }
-                Button(effectiveLockState.bandLockEnabled
-                       ? L10n.t("保存频段", "Apply")
-                       : L10n.t("启用锁频段", "Lock Bands")) {
-                    model.setBandLockEnabled(true, selectedLTEBands.sorted(), selectedNRBands.sorted())
+                if effectiveLockState.bandLockEnabled && bandsDirty {
+                    Button(L10n.t("保存更改", "Apply")) {
+                        model.setBandLockEnabled(true, selectedLTEBands.sorted(), selectedNRBands.sorted())
+                    }
+                    .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
+                    .disabled(!canConfigureLocks || !valid)
+                } else if !effectiveLockState.bandLockEnabled && !valid {
+                    Text(L10n.t("先点选频段", "Select bands"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(LiquidTokens.inkTertiary)
                 }
-                .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
-                .disabled(!canConfigureLocks || !valid)
                 if hasConfirmedLockState {
                     Toggle("", isOn: Binding(
                         get: { effectiveLockState.bandLockEnabled },
@@ -528,6 +542,9 @@ public struct DesktopCellularView: View {
                     .labelsHidden()
                     .toggleStyle(LiquidSwitchStyle())
                     .disabled(!canConfigureLocks || (!effectiveLockState.bandLockEnabled && !valid))
+                    .help(effectiveLockState.bandLockEnabled
+                          ? L10n.t("关闭锁频段并恢复自动选网", "Disable band lock")
+                          : L10n.t("开启后将按已选频段锁定（与锁小区互斥）", "Enable band lock with selected bands"))
                 }
             }
 
@@ -663,7 +680,6 @@ public struct DesktopDevicesView: View {
     @State private var sortColumn: SortColumn?
     @State private var sortAscending = true
     @State private var inspectorVisible = true
-    @State private var hoveringDeviceID: String?
     @State private var glyphs = DeviceGlyphStore()
     @State private var glyphEntries: [String: DeviceGlyph] = [:]
     @State private var editingDevice: ConnectedDevice?
@@ -700,10 +716,6 @@ public struct DesktopDevicesView: View {
         }
     }
 
-    private var selectedDevice: ConnectedDevice? {
-        filtered.first { $0.id == selectedDeviceID } ?? filtered.first
-    }
-
     private func toggleSort(_ column: SortColumn) {
         if sortColumn == column {
             sortAscending.toggle()
@@ -714,6 +726,8 @@ public struct DesktopDevicesView: View {
     }
 
     public var body: some View {
+        let filteredDevices = filtered
+        let currentSelected = filteredDevices.first { $0.id == selectedDeviceID } ?? filteredDevices.first
         GeometryReader { geo in
             let showInspector = inspectorVisible && model.data.isLive
             let inspectorWidth: CGFloat = geo.size.width < 760 ? 220 : 252
@@ -793,7 +807,7 @@ public struct DesktopDevicesView: View {
 
                             LiquidSeparator()
 
-                            if filtered.isEmpty {
+                            if filteredDevices.isEmpty {
                                 LiquidEmptyState(
                                     symbol: "magnifyingglass",
                                     title: L10n.t("没有匹配的设备", "No Matching Devices"),
@@ -808,9 +822,15 @@ public struct DesktopDevicesView: View {
                             } else {
                                 ScrollView(.vertical) {
                                     LazyVStack(spacing: 0) {
-                                        ForEach(filtered) { device in
-                                            desktopDeviceRow(device, compactTable: compactTable)
-                                            if device.id != filtered.last?.id {
+                                        ForEach(filteredDevices) { device in
+                                            DesktopDeviceRowHoverWrapper(
+                                                isSelected: currentSelected?.id == device.id
+                                            ) { isHovering in
+                                                desktopDeviceRowContent(device, compactTable: compactTable,
+                                                                        isSelected: currentSelected?.id == device.id,
+                                                                        isHovering: isHovering)
+                                            }
+                                            if device.id != filteredDevices.last?.id {
                                                 LiquidSeparator(leadingInset: 48, trailingInset: 10)
                                             }
                                         }
@@ -824,7 +844,7 @@ public struct DesktopDevicesView: View {
 
                         // Right Inspector Pane
                         if showInspector {
-                            deviceInspector
+                            deviceInspector(for: currentSelected)
                                 .frame(width: inspectorWidth)
                                 .frame(maxHeight: .infinity)
                         }
@@ -866,9 +886,8 @@ public struct DesktopDevicesView: View {
         .buttonStyle(.plain)
     }
 
-    private func desktopDeviceRow(_ device: ConnectedDevice, compactTable: Bool) -> some View {
-        let isSelected = selectedDevice?.id == device.id
-        let isHovering = hoveringDeviceID == device.id
+    private func desktopDeviceRowContent(_ device: ConnectedDevice, compactTable: Bool,
+                                         isSelected: Bool, isHovering: Bool) -> some View {
         let reserved = reservation(for: device) != nil
         let style = DeviceRow.accessStyle(for: device.access)
         let symbol = glyphs.glyph(for: device, in: glyphEntries)?.symbol ?? device.systemSymbol
@@ -961,10 +980,6 @@ public struct DesktopDevicesView: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
-        .onHover { over in
-            if over { hoveringDeviceID = device.id }
-            else if hoveringDeviceID == device.id { hoveringDeviceID = nil }
-        }
         .simultaneousGesture(TapGesture(count: 2).onEnded {
             selectedDeviceID = device.id
             inspectorVisible = true
@@ -1011,8 +1026,8 @@ public struct DesktopDevicesView: View {
         }
     }
 
-    @ViewBuilder private var deviceInspector: some View {
-        if let device = selectedDevice {
+    @ViewBuilder private func deviceInspector(for device: ConnectedDevice?) -> some View {
+        if let device {
             let style = DeviceRow.accessStyle(for: device.access)
             let customGlyph = glyphs.glyph(for: device, in: glyphEntries)
             let symbol = customGlyph?.symbol ?? device.systemSymbol
@@ -1173,6 +1188,17 @@ public struct DesktopDevicesView: View {
                 notices?.show(error.localizedDescription, tone: .error)
             }
         }
+    }
+}
+
+private struct DesktopDeviceRowHoverWrapper<Content: View>: View {
+    let isSelected: Bool
+    @ViewBuilder let content: (Bool) -> Content
+    @State private var hovering = false
+
+    var body: some View {
+        content(hovering)
+            .onHover { hovering = $0 }
     }
 }
 
@@ -1886,11 +1912,9 @@ public struct DesktopSMSView: View {
                                 }
                                 .scrollIndicators(.automatic)
                                 .modifier(MessageInitialScrollAnchor())
-                                .task(id: activeThread.map { "\($0.id):\($0.messages.last?.id ?? "")" }) {
-                                    await Task.yield()
-                                    if let last = activeThread?.messages.last {
-                                        proxy.scrollTo(last.id, anchor: .bottom)
-                                    }
+                                .onChange(of: activeThread?.messages.last?.id) { oldID, newID in
+                                    guard oldID != nil, let newID else { return }
+                                    proxy.scrollTo(newID, anchor: .bottom)
                                 }
                             }
 

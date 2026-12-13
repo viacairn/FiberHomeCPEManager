@@ -39,20 +39,8 @@ public struct DesktopOverviewView: View {
                     if compact {
                         VStack(spacing: 9) {
                             HStack(alignment: .top, spacing: 9) {
-                                throughputCell(
-                                    title: L10n.t("下行速率", "Download"),
-                                    symbol: "arrow.down",
-                                    rateBits: data.snapshot?.downloadBps,
-                                    series: model.throughputHistory.map(\.downloadBps),
-                                    lineColor: LiquidTokens.signal
-                                )
-                                throughputCell(
-                                    title: L10n.t("上行速率", "Upload"),
-                                    symbol: "arrow.up",
-                                    rateBits: data.snapshot?.uploadBps,
-                                    series: model.throughputHistory.map(\.uploadBps),
-                                    lineColor: LiquidTokens.wavelength
-                                )
+                                OverviewThroughputCard(model: model, direction: .download)
+                                OverviewThroughputCard(model: model, direction: .upload)
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             HStack(alignment: .top, spacing: 9) {
@@ -63,20 +51,8 @@ public struct DesktopOverviewView: View {
                         }
                     } else {
                         HStack(alignment: .top, spacing: 9) {
-                            throughputCell(
-                                title: L10n.t("下行速率", "Download"),
-                                symbol: "arrow.down",
-                                rateBits: data.snapshot?.downloadBps,
-                                series: model.throughputHistory.map(\.downloadBps),
-                                lineColor: LiquidTokens.signal
-                            )
-                            throughputCell(
-                                title: L10n.t("上行速率", "Upload"),
-                                symbol: "arrow.up",
-                                rateBits: data.snapshot?.uploadBps,
-                                series: model.throughputHistory.map(\.uploadBps),
-                                lineColor: LiquidTokens.wavelength
-                            )
+                            OverviewThroughputCard(model: model, direction: .download)
+                            OverviewThroughputCard(model: model, direction: .upload)
                             dataBudgetCell
                             systemVitalsCell
                         }
@@ -278,49 +254,57 @@ public struct DesktopOverviewView: View {
 
     // MARK: - Band 2: Symmetrical 4-Column KPI Matrix
 
-    private func throughputCell(
-        title: String,
-        symbol: String,
-        rateBits: Double?,
-        series: [Double],
-        lineColor: Color
-    ) -> some View {
-        let formatted = data.isLive ? MetricFormatter.bitRate(rateBits) : nil
-        let peak = series.max().flatMap { MetricFormatter.bitRate($0) }
-        return LiquidCard(padding: 12, spacing: 7, fillHeight: true) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Image(systemName: symbol)
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(lineColor)
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(LiquidTokens.inkSecondary)
-                Spacer(minLength: 2)
-                if let peak, !series.isEmpty {
-                    Text("\(peak.value) \(peak.unit)")
-                        .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(LiquidTokens.inkTertiary)
-                        .lineLimit(1)
-                }
-            }
+    private struct OverviewThroughputCard: View {
+        enum Direction { case download, upload }
+        let model: ShellModel
+        let direction: Direction
 
-            HStack(alignment: .firstTextBaseline, spacing: 3.5) {
-                Text(formatted?.value ?? "—")
-                    .font(.system(size: 23, weight: .bold).monospacedDigit())
-                    .foregroundStyle(formatted == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
-                    .contentTransition(.numericText())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                if let unit = formatted?.unit {
-                    Text(unit)
+        var body: some View {
+            let isDownload = direction == .download
+            let title = isDownload ? L10n.t("下行速率", "Download") : L10n.t("上行速率", "Upload")
+            let symbol = isDownload ? "arrow.down" : "arrow.up"
+            let lineColor = isDownload ? LiquidTokens.signal : LiquidTokens.wavelength
+            let data = model.data
+            let rateBits = isDownload ? data.snapshot?.downloadBps : data.snapshot?.uploadBps
+            let series = isDownload ? model.throughputHistory.map(\.downloadBps) : model.throughputHistory.map(\.uploadBps)
+            let formatted = data.isLive ? MetricFormatter.bitRate(rateBits) : nil
+            let peak = series.max().flatMap { MetricFormatter.bitRate($0) }
+
+            LiquidCard(padding: 12, spacing: 7, fillHeight: true) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(lineColor)
+                    Text(title)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(LiquidTokens.inkSecondary)
+                    Spacer(minLength: 2)
+                    if let peak, !series.isEmpty {
+                        Text("\(peak.value) \(peak.unit)")
+                            .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                            .foregroundStyle(LiquidTokens.inkTertiary)
+                            .lineLimit(1)
+                    }
                 }
-            }
 
-            ThroughputSparkline(values: series, color: lineColor, height: 34, showBaseline: true)
+                HStack(alignment: .firstTextBaseline, spacing: 3.5) {
+                    Text(formatted?.value ?? "—")
+                        .font(.system(size: 23, weight: .bold).monospacedDigit())
+                        .foregroundStyle(formatted == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if let unit = formatted?.unit {
+                        Text(unit)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(LiquidTokens.inkSecondary)
+                    }
+                }
+
+                ThroughputSparkline(values: series, color: lineColor, height: 34, showBaseline: true)
+            }
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
     }
 
     private var dataBudgetCell: some View {

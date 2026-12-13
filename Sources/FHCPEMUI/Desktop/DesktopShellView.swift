@@ -42,15 +42,6 @@ public struct DesktopShellView: View {
         return window
     }
 
-    private var unreadSMS: Int {
-        model.data.isLive ? model.threads.reduce(0) { $0 + $1.unreadCount } : 0
-    }
-
-    private var networkRuleCount: Int? {
-        guard model.data.isLive, model.ddnsLoaded || model.portMappingsLoaded else { return nil }
-        return model.ddnsEntries.count + model.portMappings.count
-    }
-
     public var body: some View {
         let _ = languageTick
         Group {
@@ -115,7 +106,6 @@ public struct DesktopShellView: View {
         case .devices: model.onDevicesSelected()
         case .router:
             model.onControlsSelected()
-            model.onNetworkServicesSelected()
         case .sms: model.onSMSSelected()
         case .overview: break
         }
@@ -174,15 +164,17 @@ public struct DesktopShellView: View {
             .padding(.horizontal, 12)
             .frame(height: 50)
 
-            routerIdentityCard
+            SidebarRouterIdentityCard(model: model)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
-                    sidebarGroup(L10n.t("导航", "Navigation"), sections: [
-                        .overview, .sms, .cellular, .devices, .router
-                    ])
+                    SidebarNavGroup(
+                        title: L10n.t("导航", "Navigation"),
+                        sections: [.overview, .sms, .cellular, .devices, .router],
+                        model: model
+                    )
                 }
                 .padding(.horizontal, 12)
             }
@@ -190,7 +182,7 @@ public struct DesktopShellView: View {
 
             Spacer(minLength: 8)
 
-            sidebarQuickSpecs
+            SidebarQuickSpecsCard(model: model)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 8)
 
@@ -201,122 +193,6 @@ public struct DesktopShellView: View {
         .frame(width: Theme.desktopSidebarWidth)
         .frame(maxHeight: .infinity)
         .background(LiquidTokens.glassChrome)
-    }
-
-    private var routerIdentityCard: some View {
-        let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.insetCard, style: .continuous)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(model.data.isLive ? model.data.model : "FiberHome CPE")
-                    .font(.system(size: 13.5, weight: .bold))
-                    .foregroundStyle(LiquidTokens.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 4)
-                HStack(spacing: 4.5) {
-                    StatusDot(model.data.isLive ? .positive : (model.data.connected ? .warning : .negative), size: 5.5)
-                    Text(model.data.statusText)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(model.data.isLive ? LiquidTokens.inkSecondary : LiquidTokens.inkTertiary)
-                        .lineLimit(1)
-                }
-                .fixedSize()
-            }
-
-            LiquidSeparator()
-
-            HStack(spacing: 6) {
-                Text(model.lanAddress.isEmpty ? model.draftAddress : model.lanAddress)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(LiquidTokens.inkSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if model.data.isLive, model.data.hasCellularSignal {
-                    Text(model.data.bandText == "—" ? model.data.network : "\(model.data.network) · \(model.data.bandText)")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(LiquidTokens.signalInk)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 10)
-        .background(LiquidTokens.well.opacity(0.58), in: shape)
-        .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
-    }
-
-    private func sidebarGroup(_ title: String, sections: [DesktopSection]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(LiquidTokens.inkTertiary)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 2)
-
-            ForEach(sections) { section in
-                DesktopSidebarRow(
-                    section: section,
-                    selected: model.desktopSection == section,
-                    badge: sidebarBadge(for: section)
-                ) {
-                    model.desktopSection = section
-                }
-            }
-        }
-    }
-
-    private func sidebarBadge(for section: DesktopSection) -> (text: String, highlight: Bool)? {
-        switch section {
-        case .devices:
-            guard model.data.isLive else { return nil }
-            return ("\(model.devices.count)", false)
-        case .router:
-            guard let count = networkRuleCount, count > 0 else { return nil }
-            return ("\(count)", false)
-        case .sms:
-            return unreadSMS > 0 ? ("\(unreadSMS)", true) : nil
-        default:
-            return nil
-        }
-    }
-
-    private var sidebarQuickSpecs: some View {
-        let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.insetCard, style: .continuous)
-        let lockTitle = model.radioLocks?.mode.title ?? model.lockMode.title
-        return VStack(spacing: 5) {
-            sidebarSpecRow(L10n.t("固件", "Firmware"),
-                           model.data.isLive ? (model.data.snapshot?.firmware ?? "—") : "—", mono: true)
-            LiquidSeparator()
-            sidebarSpecRow(L10n.t("选网", "Lock"),
-                           model.data.isLive ? lockTitle : "—", mono: false)
-            LiquidSeparator()
-            sidebarSpecRow(L10n.t("温度", "Temp"),
-                           model.data.isLive ? (model.data.snapshot?.temperature.map { "\($0) °C" } ?? "—") : "—", mono: true)
-            LiquidSeparator()
-            sidebarSpecRow(L10n.t("运行", "Uptime"),
-                           model.data.uptimeText ?? "—", mono: false)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 8)
-        .background(LiquidTokens.well.opacity(0.48), in: shape)
-        .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
-    }
-
-    private func sidebarSpecRow(_ label: String, _ value: String, mono: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(label)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(LiquidTokens.inkTertiary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(value)
-                .font(mono ? .system(size: 10, weight: .semibold, design: .monospaced)
-                           : .system(size: 10, weight: .semibold).monospacedDigit())
-                .foregroundStyle(value == "—" ? LiquidTokens.inkTertiary : LiquidTokens.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
     }
 
     private var sidebarFooter: some View {
@@ -360,12 +236,7 @@ public struct DesktopShellView: View {
                     .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(LiquidTokens.ink)
                     .lineLimit(1)
-                if let subtitle = topBarSubtitle {
-                    Text(subtitle)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                        .lineLimit(1)
-                }
+                TopBarSubtitleView(model: model)
             }
 
             Spacer(minLength: 8)
@@ -389,37 +260,8 @@ public struct DesktopShellView: View {
 
     private var toolbarActionItems: some View {
         HStack(spacing: 6) {
-            if model.data.isLive, model.desktopSection != .overview {
-                if let dl = MetricFormatter.bitRate(model.data.snapshot?.downloadBps),
-                   let ul = MetricFormatter.bitRate(model.data.snapshot?.uploadBps) {
-                    HStack(spacing: 8) {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.down")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(LiquidTokens.signalInk)
-                            Text("\(dl.value) \(dl.unit)")
-                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(LiquidTokens.ink)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                        Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 11)
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.up")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(LiquidTokens.wavelengthInk)
-                            Text("\(ul.value) \(ul.unit)")
-                                .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(LiquidTokens.ink)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                    }
-                    .fixedSize()
-                    .padding(.horizontal, 10)
-                    .frame(height: 29)
-                    .liquidGlass(in: Capsule(style: .circular), fallbackFill: LiquidTokens.glassCapsule, shadowRadius: 5)
-                }
+            if model.desktopSection != .overview {
+                ToolbarThroughputPill(model: model)
             }
 
             Button(action: model.refreshNow) {
@@ -443,20 +285,6 @@ public struct DesktopShellView: View {
             .buttonStyle(LiquidButtonStyle(.glass, size: .icon, pill: true))
             .help(L10n.t("切换路由器或重新登录", "Switch router or sign in again"))
         }
-    }
-
-    private var topBarSubtitle: String? {
-        guard model.data.isLive else {
-            return model.rebooting
-                ? L10n.t("路由器正在重启，等待自动恢复连接…", "Router rebooting, waiting to reconnect…")
-                : L10n.t("当前处于离线状态", "Currently disconnected")
-        }
-        let parts = [
-            model.data.snapshot?.firmware.isEmpty == false ? "FW \(model.data.snapshot!.firmware)" : nil,
-            model.data.uplink.title,
-            model.data.wanAddress
-        ].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
     }
 
     // MARK: - Workspace Router
@@ -610,11 +438,213 @@ private struct DesktopSidebarRow: View {
                             .overlay(shape.strokeBorder(LiquidTokens.signalBorder, lineWidth: 0.75))
                     )
             }
-        } else if hovering {
-            content
-                .background(shape.fill(LiquidTokens.well.opacity(0.65)))
         } else {
             content
+                .background(shape.fill(hovering ? LiquidTokens.well.opacity(0.65) : .clear))
+        }
+    }
+}
+
+private struct SidebarRouterIdentityCard: View {
+    let model: ShellModel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.insetCard, style: .continuous)
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(model.data.isLive ? model.data.model : "FiberHome CPE")
+                    .font(.system(size: 13.5, weight: .bold))
+                    .foregroundStyle(LiquidTokens.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 4)
+                HStack(spacing: 4.5) {
+                    StatusDot(model.data.isLive ? .positive : (model.data.connected ? .warning : .negative), size: 5.5)
+                    Text(model.data.statusText)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(model.data.isLive ? LiquidTokens.inkSecondary : LiquidTokens.inkTertiary)
+                        .lineLimit(1)
+                }
+                .fixedSize()
+            }
+
+            LiquidSeparator()
+
+            HStack(spacing: 6) {
+                Text(model.lanAddress.isEmpty ? model.draftAddress : model.lanAddress)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundStyle(LiquidTokens.inkSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if model.data.isLive, model.data.hasCellularSignal {
+                    Text(model.data.bandText == "—" ? model.data.network : "\(model.data.network) · \(model.data.bandText)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(LiquidTokens.signalInk)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .background(LiquidTokens.well.opacity(0.58), in: shape)
+        .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+    }
+}
+
+private struct SidebarNavGroup: View {
+    let title: String
+    let sections: [DesktopSection]
+    let model: ShellModel
+
+    private var unreadSMS: Int {
+        model.data.isLive ? model.threads.reduce(0) { $0 + $1.unreadCount } : 0
+    }
+
+    private var networkRuleCount: Int? {
+        guard model.data.isLive, model.ddnsLoaded || model.portMappingsLoaded else { return nil }
+        return model.ddnsEntries.count + model.portMappings.count
+    }
+
+    private func badge(for section: DesktopSection) -> (text: String, highlight: Bool)? {
+        switch section {
+        case .devices:
+            guard model.data.isLive else { return nil }
+            return ("\(model.devices.count)", false)
+        case .router:
+            guard let count = networkRuleCount, count > 0 else { return nil }
+            return ("\(count)", false)
+        case .sms:
+            return unreadSMS > 0 ? ("\(unreadSMS)", true) : nil
+        default:
+            return nil
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(LiquidTokens.inkTertiary)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 2)
+
+            ForEach(sections) { section in
+                DesktopSidebarRow(
+                    section: section,
+                    selected: model.desktopSection == section,
+                    badge: badge(for: section)
+                ) {
+                    model.desktopSection = section
+                }
+            }
+        }
+    }
+}
+
+private struct SidebarQuickSpecsCard: View {
+    let model: ShellModel
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.insetCard, style: .continuous)
+        let lockTitle = model.radioLocks?.mode.title ?? model.lockMode.title
+        VStack(spacing: 5) {
+            row(L10n.t("固件", "Firmware"),
+                model.data.isLive ? (model.data.snapshot?.firmware ?? "—") : "—", mono: true)
+            LiquidSeparator()
+            row(L10n.t("选网", "Lock"),
+                model.data.isLive ? lockTitle : "—", mono: false)
+            LiquidSeparator()
+            row(L10n.t("温度", "Temp"),
+                model.data.isLive ? (model.data.snapshot?.temperature.map { "\($0) °C" } ?? "—") : "—", mono: true)
+            LiquidSeparator()
+            row(L10n.t("运行", "Uptime"),
+                model.data.uptimeText ?? "—", mono: false)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .background(LiquidTokens.well.opacity(0.48), in: shape)
+        .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
+    }
+
+    private func row(_ label: String, _ value: String, mono: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(LiquidTokens.inkTertiary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(mono ? .system(size: 10, weight: .semibold, design: .monospaced)
+                           : .system(size: 10, weight: .semibold).monospacedDigit())
+                .foregroundStyle(value == "—" ? LiquidTokens.inkTertiary : LiquidTokens.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+    }
+}
+
+private struct TopBarSubtitleView: View {
+    let model: ShellModel
+
+    private var subtitle: String? {
+        guard model.data.isLive else {
+            return model.rebooting
+                ? L10n.t("路由器正在重启，等待自动恢复连接…", "Router rebooting, waiting to reconnect…")
+                : L10n.t("当前处于离线状态", "Currently disconnected")
+        }
+        let parts = [
+            model.data.snapshot?.firmware.isEmpty == false ? "FW \(model.data.snapshot!.firmware)" : nil,
+            model.data.uplink.title,
+            model.data.wanAddress
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+    }
+
+    var body: some View {
+        if let subtitle {
+            Text(subtitle)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(LiquidTokens.inkSecondary)
+                .lineLimit(1)
+        }
+    }
+}
+
+private struct ToolbarThroughputPill: View {
+    let model: ShellModel
+
+    var body: some View {
+        if model.data.isLive,
+           let dl = MetricFormatter.bitRate(model.data.snapshot?.downloadBps),
+           let ul = MetricFormatter.bitRate(model.data.snapshot?.uploadBps) {
+            HStack(spacing: 8) {
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(LiquidTokens.signalInk)
+                    Text("\(dl.value) \(dl.unit)")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(LiquidTokens.ink)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 11)
+                HStack(spacing: 3) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(LiquidTokens.wavelengthInk)
+                    Text("\(ul.value) \(ul.unit)")
+                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(LiquidTokens.ink)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(height: 29)
+            .liquidGlass(in: Capsule(style: .circular), fallbackFill: LiquidTokens.glassCapsule, shadowRadius: 5)
         }
     }
 }

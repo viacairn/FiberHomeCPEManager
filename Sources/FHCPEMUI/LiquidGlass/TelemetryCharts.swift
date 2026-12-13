@@ -32,57 +32,50 @@ public struct ThroughputSparkline: View {
     }
 
     public var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
+        Canvas { context, size in
+            let w = size.width
+            let h = size.height
             let points = normalizedPoints(width: w, height: h)
 
-            ZStack {
-                if showBaseline {
-                    // Subtle mid & bottom calibration guides
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: h * 0.5))
-                        p.addLine(to: CGPoint(x: w, y: h * 0.5))
-                        p.move(to: CGPoint(x: 0, y: h - 0.5))
-                        p.addLine(to: CGPoint(x: w, y: h - 0.5))
-                    }
-                    .stroke(LiquidTokens.border, style: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
+            if showBaseline {
+                var guides = Path()
+                guides.move(to: CGPoint(x: 0, y: h * 0.5))
+                guides.addLine(to: CGPoint(x: w, y: h * 0.5))
+                guides.move(to: CGPoint(x: 0, y: h - 0.5))
+                guides.addLine(to: CGPoint(x: w, y: h - 0.5))
+                context.stroke(guides, with: .color(LiquidTokens.border),
+                               style: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
+            }
+
+            if points.count >= 2 {
+                let area = areaPath(points: points, height: h)
+                context.fill(
+                    area,
+                    with: .linearGradient(
+                        Gradient(colors: [color.opacity(0.28), color.opacity(0.02)]),
+                        startPoint: CGPoint(x: 0, y: 0),
+                        endPoint: CGPoint(x: 0, y: h)
+                    )
+                )
+
+                context.stroke(
+                    linePath(points: points),
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                )
+
+                if let last = points.last {
+                    let halo = CGRect(x: last.x - 4.5, y: last.y - 4.5, width: 9, height: 9)
+                    context.fill(Path(ellipseIn: halo), with: .color(color.opacity(0.26)))
+                    let dot = CGRect(x: last.x - 2.25, y: last.y - 2.25, width: 4.5, height: 4.5)
+                    context.fill(Path(ellipseIn: dot), with: .color(color))
                 }
-
-                if points.count >= 2 {
-                    areaPath(points: points, height: h)
-                        .fill(
-                            LinearGradient(
-                                colors: [color.opacity(0.28), color.opacity(0.02)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-
-                    linePath(points: points)
-                        .stroke(
-                            color,
-                            style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
-                        )
-
-                    if let last = points.last {
-                        Circle()
-                            .fill(color.opacity(0.26))
-                            .frame(width: 9, height: 9)
-                            .position(last)
-                        Circle()
-                            .fill(color)
-                            .frame(width: 4.5, height: 4.5)
-                            .position(last)
-                    }
-                } else {
-                    // Quiet idle baseline when no live history yet
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: h - 3))
-                        p.addLine(to: CGPoint(x: w, y: h - 3))
-                    }
-                    .stroke(LiquidTokens.borderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                }
+            } else {
+                var idle = Path()
+                idle.move(to: CGPoint(x: 0, y: h - 3))
+                idle.addLine(to: CGPoint(x: w, y: h - 3))
+                context.stroke(idle, with: .color(LiquidTokens.borderStrong),
+                               style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
         }
         .frame(height: height)
@@ -95,8 +88,10 @@ public struct ThroughputSparkline: View {
         let peak = max(usable.max() ?? 1, 100_000) // floor at 100 Kbps so idle noise stays calm
         let topPad: CGFloat = 5
         let bottomPad: CGFloat = 4
+        let rightPad: CGFloat = 5
         let usableH = max(1, height - topPad - bottomPad)
-        let stepX = width / CGFloat(max(1, usable.count - 1))
+        let usableW = max(1, width - rightPad)
+        let stepX = usableW / CGFloat(max(1, usable.count - 1))
 
         return usable.enumerated().map { idx, val in
             let ratio = CGFloat(min(1, max(0, val / (peak * 1.12))))
@@ -149,14 +144,14 @@ public struct RFGaugeMeter: View {
     }
 
     public var body: some View {
-        GeometryReader { geo in
-            let radius = height / 2
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(LiquidTokens.well)
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(tint)
-                    .frame(width: max(fraction > 0 ? height : 0, geo.size.width * fraction))
+        Canvas { context, size in
+            let radius = min(height, size.height) / 2
+            let fullRect = CGRect(origin: .zero, size: size)
+            context.fill(Path(roundedRect: fullRect, cornerRadius: radius), with: .color(LiquidTokens.well))
+            let fillWidth = max(fraction > 0 ? height : 0, size.width * fraction)
+            if fillWidth > 0 {
+                let fillRect = CGRect(x: 0, y: 0, width: min(size.width, fillWidth), height: size.height)
+                context.fill(Path(roundedRect: fillRect, cornerRadius: radius), with: .color(tint))
             }
         }
         .frame(height: height)
