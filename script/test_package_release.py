@@ -62,20 +62,16 @@ class PackageReleaseTests(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError):
                 release.check_files(root, ["image.bin"], None)
 
-    def app_fixture(self, root, app_version=("1.0-Beta", "3"), widget_version=("1.0-Beta", "3")):
+    def app_fixture(self, root, app_version=("1.0-Beta", "3")):
         app = root / "FiberHomeCPEManager.app"
-        specs = [
-            (app, "FiberHomeCPEManager", app_version),
-            (app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex", "FiberHomeCPEManagerWidget", widget_version),
-        ]
-        for component, executable, (short_version, build_version) in specs:
-            (component / "Contents/MacOS").mkdir(parents=True)
-            (component / "Contents/Info.plist").write_bytes(plistlib.dumps({
-                "CFBundleExecutable": executable,
-                "CFBundleShortVersionString": short_version,
-                "CFBundleVersion": build_version,
-            }))
-            (component / "Contents/MacOS" / executable).write_bytes(b"\xcf\xfa\xed\xfe\0public-fixture")
+        short_version, build_version = app_version
+        (app / "Contents/MacOS").mkdir(parents=True)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleExecutable": "FiberHomeCPEManager",
+            "CFBundleShortVersionString": short_version,
+            "CFBundleVersion": build_version,
+        }))
+        (app / "Contents/MacOS/FiberHomeCPEManager").write_bytes(b"\xcf\xfa\xed\xfe\0public-fixture")
         (app / "Contents/Resources").mkdir()
         for name in ["LICENSE", "NOTICE"]:
             (app / "Contents/Resources" / name).write_text("public fixture")
@@ -85,8 +81,6 @@ class PackageReleaseTests(unittest.TestCase):
     def fake_tools(*args, **kwargs):
         if args[0] == "lipo":
             return b"arm64\n"
-        if args[0] == "codesign" and "--display" in args:
-            return plistlib.dumps({"com.apple.security.application-groups": ["group.local.fhcpem.app"]})
         return b""
 
     def test_mounted_app_audit_rejects_development_payload(self):
@@ -141,29 +135,16 @@ class PackageReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unexpected-key-material"):
                 release.audit_app(app, None, ["arm64"])
 
-    def test_version_and_app_group_parity_are_enforced_in_audit_app(self):
+    def test_app_audit_rejects_missing_version_and_unexpected_plugins(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", self.fake_tools):
-            app = self.app_fixture(Path(temporary), app_version=("1.0", "3"), widget_version=("1.1", "3"))
-            with self.assertRaisesRegex(RuntimeError, "CFBundleShortVersionString mismatch"):
+            app = self.app_fixture(Path(temporary), app_version=("", "3"))
+            with self.assertRaisesRegex(RuntimeError, "Missing CFBundleShortVersionString"):
                 release.audit_app(app, None, ["arm64"])
 
         with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", self.fake_tools):
-            app = self.app_fixture(Path(temporary), app_version=("1.0", "3"), widget_version=("1.0", "4"))
-            with self.assertRaisesRegex(RuntimeError, "CFBundleVersion mismatch"):
-                release.audit_app(app, None, ["arm64"])
-
-        def mismatched_entitlements(*args, **kwargs):
-            if args[0] == "lipo":
-                return b"arm64\n"
-            if args[0] == "codesign" and "--display" in args:
-                target = str(args[-1])
-                group = "group.local.fhcpem.widget" if target.endswith(".appex") else "group.local.fhcpem.app"
-                return plistlib.dumps({"com.apple.security.application-groups": [group]})
-            return b""
-
-        with tempfile.TemporaryDirectory() as temporary, patch.object(release, "run", mismatched_entitlements):
             app = self.app_fixture(Path(temporary))
-            with self.assertRaisesRegex(RuntimeError, "App Group entitlements mismatch"):
+            (app / "Contents/PlugIns").mkdir(parents=True)
+            with self.assertRaisesRegex(RuntimeError, "Unexpected PlugIns directory"):
                 release.audit_app(app, None, ["arm64"])
 
     def test_resolve_sdkroot_respects_caller_override(self):

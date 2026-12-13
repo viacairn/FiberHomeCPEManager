@@ -249,8 +249,7 @@ public struct CellRecord: Identifiable, Sendable, Codable, Equatable {
     }
 }
 
-/// Device-wide snapshot. This is the value shared with the widget extension, so it
-/// must never carry credentials, message bodies or host MAC addresses.
+/// Device-wide telemetry snapshot. Never carries credentials, message bodies or host MAC addresses.
 /// One carrier in the aggregation set: the primary cell or a secondary cell.
 public struct CarrierComponent: Sendable, Codable, Equatable, Identifiable {
     public enum Role: String, Sendable, Codable { case primary, secondary }
@@ -444,7 +443,7 @@ public struct TrafficCounter: Sendable {
     }
 }
 
-// MARK: - Formatting helpers (shared by app and widgets)
+// MARK: - Formatting helpers
 
 public enum MetricFormatter {
     /// Decimal bit-rate prefixes: Kbps / Mbps / Gbps, at most three significant digits.
@@ -538,49 +537,5 @@ public enum MetricFormatter {
         if days > 0 { return L10n.t("\(days) 天 \(hours) 小时", "\(days)d \(hours)h") }
         if hours > 0 { return L10n.t("\(hours) 小时 \(minutes) 分", "\(hours)h \(minutes)m") }
         return L10n.t("\(minutes) 分", "\(minutes)m")
-    }
-}
-
-/// Menu-bar label text. Separated from views so the same rule is unit-testable.
-public enum MenuBarText {
-    public static func label(for snapshot: DeviceSnapshot?, style: MenuBarStyle, stale: Bool) -> String {
-        // Signal-only style has no text cell; emitting a dash there would draw a stray
-        // character next to the bars, even when stale or disconnected.
-        if style == .signalOnly { return "" }
-        guard let snapshot, !stale else { return "—" }
-        // No sample yet (first second after connect) or no live rate: show the same
-        // em dash the rest of the UI uses, never a bar count in the rate cell.
-        guard let rate = MetricFormatter.bitRate(snapshot.downloadBps) else { return "—" }
-        return "\(rate.value) \(rate.unit)"
-    }
-    static func signalText(_ snapshot: DeviceSnapshot) -> String {
-        guard let bars = snapshot.signalBars else { return "—" }
-        return bars == 0 ? "—" : "\(bars)/4"
-    }
-}
-
-/// What the menu-bar segment shows. Two modes only: signal strength, or signal strength
-/// plus the current rate. An icon-only mode was removed — it hid the very thing the item
-/// exists for.
-public enum MenuBarStyle: Int, Sendable, CaseIterable, Codable {
-    case signalAndRate = 0, signalOnly = 1
-
-    public var title: String {
-        switch self {
-        case .signalAndRate: L10n.t("显示下行网速", "Signal & Download Rate")
-        case .signalOnly: L10n.t("仅信号强度", "Signal Only")
-        }
-    }
-
-    /// Whether the rate readout is shown; drives the menu's single checkbox item.
-    public var showsRate: Bool { self == .signalAndRate }
-
-    /// The product default is signal-only; the rate readout is a manual opt-in.
-    public static let `default`: MenuBarStyle = .signalOnly
-
-    /// A stored value from a build that still had the icon-only mode falls back to the
-    /// default rather than crashing or showing nothing.
-    public static func stored(_ raw: Int) -> MenuBarStyle {
-        MenuBarStyle(rawValue: raw) ?? .default
     }
 }

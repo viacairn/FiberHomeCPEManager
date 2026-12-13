@@ -433,72 +433,22 @@ struct FirmwareNodesTests {
     }
 }
 
-// MARK: - SharedSnapshotStore, WidgetSnapshot, Preferences Tests
+// MARK: - Preferences Tests
 
-struct SharedSnapshotAndPreferencesTests {
-    @Test func sharedSnapshotStoreRoundTripsSnapshotAndLanguageAndClears() throws {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("fhcpem-store-test-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let store = SharedSnapshotStore(directory: dir)
-        #expect(store.isAvailable)
-        #expect(store.read() == nil)
-        #expect(store.readLanguage() == nil)
-
-        var raw = DeviceSnapshot()
-        raw.model = "LG6851F"
-        raw.network = "5G"
-        raw.uplink = .cellular
-        raw.uplinkAvailable = true
-        raw.signalBars = 4
-        raw.downloadBps = 25_000_000
-        raw.updated = Date(timeIntervalSince1970: 1_700_000_000)
-
-        let snap = WidgetSnapshot(snapshot: raw, stale: false, latency: "12 ms", language: .en)
-        #expect(snap.isLive)
-        #expect(snap.effectiveState == .connected)
-        #expect(snap.language == .en)
-
-        store.write(snap)
-        let loaded = try #require(store.read())
-        #expect(loaded == snap)
-
-        store.writeLanguage(.zhHans)
-        #expect(store.readLanguage() == .zhHans)
-
-        store.clear()
-        #expect(store.read() == nil)
-        #expect(store.readLanguage() == .zhHans)
-    }
-
-    @Test func widgetSnapshotFactoryStatesAndStaleFlag() {
-        var raw = DeviceSnapshot()
-        raw.model = "LG6851F"
-        let stale = WidgetSnapshot(snapshot: raw, stale: true, language: .zhHans)
-        #expect(!stale.isLive)
-        #expect(stale.effectiveState == .stale)
-        #expect(WidgetSnapshot.unconfigured.state == .unconfigured)
-        #expect(WidgetSnapshot.disconnected.state == .disconnected)
-    }
-
-    @Test func preferencesPersistsMenuBarStyleRememberAndLanguageInIsolatedSuite() {
+struct PreferencesTests {
+    @Test func preferencesPersistsRememberAndLanguageInIsolatedSuite() {
         let suiteName = "prefs-tests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
 
         let prefs = Preferences(defaults: defaults)
-        #expect(prefs.menuBarStyle == .signalOnly)
         #expect(prefs.rememberConnection == false)
         #expect(prefs.language == .system)
 
-        prefs.menuBarStyle = .signalAndRate
         prefs.rememberConnection = true
         prefs.language = .en
 
         let reloaded = Preferences(defaults: defaults)
-        #expect(reloaded.menuBarStyle == .signalAndRate)
         #expect(reloaded.rememberConnection == true)
         #expect(reloaded.language == .en)
         #expect(Preferences.loadStoredLanguage(defaults: defaults) == .en)
@@ -583,10 +533,6 @@ struct LocalizationTests {
             (
                 L10n.withLanguage(.zhHans) { wan.title },
                 L10n.withLanguage(.en) { wan.title }
-            ),
-            (
-                L10n.withLanguage(.zhHans) { MenuBarStyle.signalOnly.title },
-                L10n.withLanguage(.en) { MenuBarStyle.signalOnly.title }
             )
         ]
 

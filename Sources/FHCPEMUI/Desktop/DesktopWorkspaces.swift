@@ -2128,6 +2128,7 @@ public struct DesktopSettingsSheet: View {
         )
         .fixedSize()
         .background(LiquidTokens.canvasOpaque)
+        .environment(\.appNotices, model.notices)
         .appNoticeOverlay(top: 12)
         .onAppear {
             manualTab = colorScheme == .dark ? .dark : .light
@@ -2255,8 +2256,8 @@ public struct DesktopSettingsSheet: View {
                     Text(L10n.t("界面语言", "Display Language"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(LiquidTokens.ink)
-                    Text(L10n.t("切换语言后桌面窗口与小组件立即生效。",
-                                "Updates immediately across the desktop window and widgets."))
+                    Text(L10n.t("切换语言后桌面窗口立即生效。",
+                                "Updates immediately across the desktop window."))
                         .font(Theme.footnote)
                         .foregroundStyle(LiquidTokens.inkSecondary)
                         .lineLimit(1)

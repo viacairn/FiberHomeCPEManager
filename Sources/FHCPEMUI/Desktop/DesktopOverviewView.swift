@@ -115,27 +115,16 @@ public struct DesktopOverviewView: View {
         }
     }
 
-    // MARK: - Band 1: Unified Link & WAN Ribbon
+    // MARK: - Band 1: Unified Carrier & Active Link Ribbon (WAN IPs live permanently in Sidebar)
 
     private func unifiedLinkRibbon(compact: Bool) -> some View {
         LiquidHeroPrism(padding: 0, spacing: 0, radius: LiquidTokens.Radius.card, isLive: data.isLive) {
-            if compact {
-                VStack(spacing: 0) {
-                    carrierIdentityBlock
-                    LiquidSeparator()
-                    HStack(spacing: 0) {
-                        wanFieldsStrip(compact: true)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                HStack(spacing: 0) {
-                    carrierIdentityBlock
-                    verticalRule
-                    wanFieldsStrip(compact: false)
-                }
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 0) {
+                carrierIdentityBlock
+                verticalRule
+                wanFieldsStrip(compact: compact)
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -178,36 +167,12 @@ public struct DesktopOverviewView: View {
 
     @ViewBuilder private func wanFieldsStrip(compact: Bool) -> some View {
         ribbonField(
-            label: L10n.t("蜂窝 WAN", "Cellular WAN"),
-            value: data.wanAddress ?? (data.isLive
-                ? (data.hasCellularSignal ? L10n.t("未连接", "Disconnected") : L10n.t("未插卡", "No SIM"))
-                : "—"),
-            mono: data.wanAddress != nil,
-            muted: data.wanAddress == nil
-        )
-        .frame(width: compact ? nil : 136)
-
-        verticalRule
-
-        ribbonField(
-            label: L10n.t("以太网 WAN", "Ethernet WAN"),
-            value: data.ethernetAddress ?? (data.isLive
-                ? (data.ethernetConnected ? L10n.t("已连接", "Connected") : L10n.t("未接入", "Unplugged"))
-                : "—"),
-            mono: data.ethernetAddress != nil,
-            muted: data.ethernetAddress == nil
-        )
-        .frame(width: compact ? nil : 134)
-
-        verticalRule
-
-        ribbonField(
             label: L10n.t("当前上行", "Active Uplink"),
             value: data.isLive ? data.uplink.title : "—",
             mono: false,
             muted: !data.isLive
         )
-        .frame(width: compact ? nil : 90)
+        .frame(width: compact ? 104 : 132)
 
         verticalRule
 
@@ -229,10 +194,9 @@ public struct DesktopOverviewView: View {
                     .minimumScaleFactor(0.85)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(width: compact ? nil : 98, alignment: .leading)
-        .frame(maxWidth: compact ? .infinity : nil, alignment: .leading)
+        .frame(width: compact ? 92 : 112, alignment: .leading)
     }
 
     private func ribbonField(label: String, value: String, mono: Bool, muted: Bool) -> some View {
@@ -748,7 +712,7 @@ private struct OverviewTrafficHeroCard: View {
                     .foregroundStyle(LiquidTokens.ink)
 
                 if let hoveredIndex, samples.indices.contains(hoveredIndex) {
-                    let secondsAgo = max(0, (samples.count - 1 - hoveredIndex) * 3)
+                    let secondsAgo = max(0, (samples.count - 1 - hoveredIndex) * ShellModel.throughputSampleIntervalSeconds)
                     LiquidBadge(
                         secondsAgo == 0
                             ? L10n.t("最新采样", "Latest")
@@ -763,7 +727,10 @@ private struct OverviewTrafficHeroCard: View {
                             size: 5,
                             active: data.isLive
                         )
-                        Text(data.isLive ? L10n.t("实时 · 3s", "Live · 3s") : L10n.t("离线", "Offline"))
+                        Text(data.isLive
+                             ? L10n.t("实时 · \(ShellModel.throughputWindowSeconds)s / \(ShellModel.throughputSampleIntervalSeconds)s",
+                                      "Live · \(ShellModel.throughputWindowSeconds)s / \(ShellModel.throughputSampleIntervalSeconds)s")
+                             : L10n.t("离线", "Offline"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(LiquidTokens.inkSecondary)
                     }
@@ -806,12 +773,14 @@ private struct OverviewTrafficHeroCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            // Interactive Dual-Series Canvas Chart
+            // Interactive Dual-Series Canvas Chart (90s window, 3s refresh cadence)
             DualThroughputChart(
                 samples: data.isLive ? samples : [],
                 downloadColor: LiquidTokens.trafficDownload,
                 uploadColor: LiquidTokens.trafficUpload,
-                height: 124,
+                height: 130,
+                maxSamples: ShellModel.maxThroughputSamples,
+                windowSeconds: ShellModel.throughputWindowSeconds,
                 hoveredIndex: $hoveredIndex
             )
         }

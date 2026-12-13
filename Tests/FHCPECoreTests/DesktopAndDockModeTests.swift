@@ -7,47 +7,17 @@ import Foundation
 @testable import FHCPEM
 
 @MainActor @Suite(.serialized) struct DesktopAndDockModeTests {
-    @Test func dockPreferenceDefaultsTrueAndPersistsDetach() throws {
-        let suite = "fhcpem.dockpref.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @Test func throughputHistoryCapsAt90SecondsAndClearsOnSessionReset() {
+        #expect(ShellModel.throughputWindowSeconds == 90)
+        #expect(ShellModel.throughputSampleIntervalSeconds == 3)
+        #expect(ShellModel.maxThroughputSamples == 31)
 
-        let prefs = Preferences(defaults: defaults)
-        #expect(prefs.showInDock == true)
-
-        prefs.showInDock = false
-        #expect(prefs.showInDock == false)
-        #expect(Preferences(defaults: defaults).showInDock == false)
-
-        prefs.showInDock = true
-        #expect(Preferences(defaults: defaults).showInDock == true)
-    }
-
-    @Test func appStoreSyncsShowInDockWithPreferencesAndModel() throws {
-        let suite = "fhcpem.dockstore.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-
-        let prefs = Preferences(defaults: defaults)
-        let store = AppStore(preferences: prefs, widgetStore: nil, autoStartRefresh: false)
-        defer { store.shutdown() }
-
-        #expect(store.showInDock == true)
-        #expect(store.model.showInDock == true)
-
-        store.setShowInDock(false)
-        #expect(store.showInDock == false)
-        #expect(store.model.showInDock == false)
-        #expect(prefs.showInDock == false)
-    }
-
-    @Test func throughputHistoryCapsAt36AndClearsOnSessionReset() {
         let model = ShellModel()
         for i in 1...45 {
             model.recordThroughput(downloadBps: Double(i * 1_000_000), uploadBps: Double(i * 250_000))
         }
-        #expect(model.throughputHistory.count == 36)
-        #expect(model.throughputHistory.first?.downloadBps == 10_000_000)
+        #expect(model.throughputHistory.count == 31)
+        #expect(model.throughputHistory.first?.downloadBps == 15_000_000)
         #expect(model.throughputHistory.last?.downloadBps == 45_000_000)
 
         model.resetSession()
@@ -86,7 +56,7 @@ import Foundation
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let prefs = Preferences(defaults: defaults)
-        let store = AppStore(preferences: prefs, widgetStore: nil, autoStartRefresh: false)
+        let store = AppStore(preferences: prefs, autoStartRefresh: false)
         defer { store.shutdown() }
 
         #expect(store.themePreset == .chatGPTGlass)

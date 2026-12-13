@@ -42,9 +42,10 @@ struct UIRender {
         }
 
         let app = NSApplication.shared
-        app.setActivationPolicy(.accessory)
+        // Match the packaged desktop app's activation policy (.regular) so active window chrome,
+        // native traffic lights, and macOS Liquid Glass backdrop match the real shipped .app.
+        app.setActivationPolicy(.regular)
         if args.contains("--interactive-preview") || ProcessInfo.processInfo.environment["FHCPEM_INTERACTIVE_PREVIEW"] == "1" {
-            app.setActivationPolicy(.regular)
             if args.contains("--dark") {
                 app.appearance = NSAppearance(named: .darkAqua)
             } else if args.contains("--light") {
@@ -216,10 +217,11 @@ final class Renderer {
             ("settings-03-manual", .manual, .custom)
         ]
         for (name, route, preset) in settingsPages where shouldRender(name) {
-            LiquidTokens.applyTheme(.chatGPTGlass)
             let model = try fixtures.connected()
             model.themePreset = preset
+            LiquidTokens.applyTheme(preset, customColors: model.customThemeColors)
             try await renderSettings(name, model: model, route: route)
+            LiquidTokens.applyTheme(.chatGPTGlass, customColors: CustomThemeColors())
         }
 
         for (renderName, preset) in [("theme-warm-oat", AppThemePreset.warmOat),
@@ -246,41 +248,68 @@ final class Renderer {
     }
 
     func renderSettings(_ name: String, model: ShellModel, route: DesktopSettingsSheet.Route) async throws {
-        let sheet = DesktopSettingsSheet(model: model, initialRoute: route)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(LiquidTokens.border, lineWidth: 0.5)
-            )
-        let controller = NSHostingController(rootView: sheet)
-        let contentSize = NSSize(width: DesktopSettingsSheet.sheetWidth, height: DesktopSettingsSheet.sheetHeight)
-        let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: contentSize),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
+        // Present the real macOS .sheet attached to DesktopShellView — identical to the shipped app.
+        model.desktopSection = .overview
+        model.desktopSettingsRoute = route
+        let hostWindow = DesktopShellView(model: model).makeWindow(size: size)
+        defer {
+            model.desktopSettingsPresented = false
+            hostWindow.close()
+        }
+        hostWindow.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        hostWindow.center()
+        hostWindow.makeKeyAndOrderFront(nil)
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        hostWindow.contentViewController?.view.layoutSubtreeIfNeeded()
+        model.desktopSettingsPresented = true
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while hostWindow.attachedSheet == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard let sheetWindow = hostWindow.attachedSheet else {
+            throw RenderError.windowNotFound(name)
+        }
+        sheetWindow.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let expectedSheetSize = NSSize(width: DesktopSettingsSheet.sheetWidth, height: DesktopSettingsSheet.sheetHeight)
+        if abs(sheetWindow.frame.size.width - expectedSheetSize.width) > 1
+            || abs(sheetWindow.frame.size.height - expectedSheetSize.height) > 1 {
+            layoutIssues.append("\(name): requested sheet \(NSStringFromSize(expectedSheetSize)), got \(NSStringFromSize(sheetWindow.frame.size))")
+        }
+        // On macOS, ScreenCaptureKit captures an attached sheet together with its host window
+        // composite, so configure the bitmap dimensions to match hostWindow (zero letterboxing).
+        try await capture(
+            name,
+            window: sheetWindow,
+            expectedSize: expectedSheetSize,
+            captureFrameSize: hostWindow.frame.size,
+            closeOnExit: false
         )
-        window.isOpaque = false
-        window.backgroundColor = NSColor.clear
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
-        window.contentViewController = controller
-        window.setContentSize(contentSize)
-        try await capture(name, window: window, expectedSize: contentSize)
     }
 
-    func capture(_ name: String, window: NSWindow, expectedSize: NSSize?) async throws {
-        defer { window.close() }
+    func capture(
+        _ name: String,
+        window: NSWindow,
+        expectedSize: NSSize?,
+        captureFrameSize: NSSize? = nil,
+        closeOnExit: Bool = true
+    ) async throws {
+        defer { if closeOnExit { window.close() } }
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.center()
-        let hosting = window.contentViewController!.view
-        window.makeKeyAndOrderFront(nil)
+        if closeOnExit {
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+        }
+        guard let hosting = window.contentViewController?.view ?? window.contentView else {
+            throw RenderError.windowNotFound(name)
+        }
         if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
         hosting.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(450))
         hosting.layoutSubtreeIfNeeded()
 
-        if let expectedSize, window.frame.size != expectedSize {
+        if let expectedSize,
+           abs(window.frame.size.width - expectedSize.width) > 1 || abs(window.frame.size.height - expectedSize.height) > 1 {
             layoutIssues.append("\(name): requested \(NSStringFromSize(expectedSize)), got \(NSStringFromSize(window.frame.size))")
         }
         for scroller in scrollViews(in: hosting) {
@@ -314,8 +343,9 @@ final class Renderer {
             }
             let filter = SCContentFilter(desktopIndependentWindow: ownWindow)
             let config = SCStreamConfiguration()
-            config.width = Int(window.frame.width * window.backingScaleFactor)
-            config.height = Int(window.frame.height * window.backingScaleFactor)
+            let outputSize = captureFrameSize ?? window.frame.size
+            config.width = Int(outputSize.width * window.backingScaleFactor)
+            config.height = Int(outputSize.height * window.backingScaleFactor)
             config.showsCursor = false
             config.ignoreShadowsSingleWindow = true
             config.ignoreGlobalClipSingleWindow = true
@@ -498,18 +528,38 @@ struct Fixtures {
             model?.themePreset = .custom
             LiquidTokens.applyTheme(.custom, customColors: colors)
         }
+        // 31 samples spanning the full 90-second window at 3-second intervals (-90s … Now).
         model.throughputHistory = [
-            .init(downloadBps: 42_000_000, uploadBps: 8_400_000),
-            .init(downloadBps: 68_500_000, uploadBps: 11_200_000),
-            .init(downloadBps: 81_200_000, uploadBps: 9_800_000),
-            .init(downloadBps: 74_000_000, uploadBps: 14_500_000),
-            .init(downloadBps: 118_000_000, uploadBps: 18_200_000),
-            .init(downloadBps: 132_400_000, uploadBps: 15_900_000),
-            .init(downloadBps: 95_600_000, uploadBps: 12_100_000),
-            .init(downloadBps: 88_000_000, uploadBps: 10_400_000),
-            .init(downloadBps: 109_000_000, uploadBps: 13_800_000),
-            .init(downloadBps: 124_500_000, uploadBps: 16_400_000),
-            .init(downloadBps: 98_200_000, uploadBps: 11_600_000),
+            .init(downloadBps: 38_000_000, uploadBps: 7_200_000),
+            .init(downloadBps: 44_500_000, uploadBps: 8_100_000),
+            .init(downloadBps: 52_000_000, uploadBps: 9_400_000),
+            .init(downloadBps: 49_200_000, uploadBps: 8_600_000),
+            .init(downloadBps: 64_800_000, uploadBps: 10_200_000),
+            .init(downloadBps: 78_500_000, uploadBps: 11_800_000),
+            .init(downloadBps: 92_000_000, uploadBps: 13_400_000),
+            .init(downloadBps: 84_600_000, uploadBps: 12_000_000),
+            .init(downloadBps: 71_000_000, uploadBps: 10_500_000),
+            .init(downloadBps: 66_400_000, uploadBps: 9_800_000),
+            .init(downloadBps: 82_000_000, uploadBps: 11_400_000),
+            .init(downloadBps: 108_500_000, uploadBps: 15_200_000),
+            .init(downloadBps: 126_000_000, uploadBps: 17_600_000),
+            .init(downloadBps: 132_400_000, uploadBps: 18_200_000),
+            .init(downloadBps: 119_000_000, uploadBps: 16_100_000),
+            .init(downloadBps: 104_500_000, uploadBps: 14_300_000),
+            .init(downloadBps: 89_000_000, uploadBps: 12_500_000),
+            .init(downloadBps: 76_200_000, uploadBps: 10_800_000),
+            .init(downloadBps: 83_400_000, uploadBps: 11_600_000),
+            .init(downloadBps: 97_800_000, uploadBps: 13_200_000),
+            .init(downloadBps: 114_000_000, uploadBps: 15_400_000),
+            .init(downloadBps: 121_600_000, uploadBps: 16_800_000),
+            .init(downloadBps: 108_000_000, uploadBps: 14_500_000),
+            .init(downloadBps: 94_200_000, uploadBps: 12_900_000),
+            .init(downloadBps: 88_500_000, uploadBps: 11_700_000),
+            .init(downloadBps: 99_400_000, uploadBps: 13_100_000),
+            .init(downloadBps: 112_800_000, uploadBps: 14_900_000),
+            .init(downloadBps: 118_200_000, uploadBps: 15_600_000),
+            .init(downloadBps: 106_000_000, uploadBps: 13_900_000),
+            .init(downloadBps: 98_600_000, uploadBps: 12_400_000),
             .init(downloadBps: 102_400_000, uploadBps: 12_800_000)
         ]
         return model

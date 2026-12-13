@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds FiberHomeCPEManager.app with the widget extension embedded, signs both with the local
-# ad-hoc identity, and (unless --build-only) launches the result.
+# Builds FiberHomeCPEManager.app, signs it with the local ad-hoc identity,
+# and (unless --build-only) launches the result.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,14 +21,11 @@ export CLANG_MODULE_CACHE_PATH="$PWD/.build/mcache"
 export SWIFT_MODULE_CACHE_PATH="$PWD/.build/mcache"
 
 swift build --disable-sandbox --scratch-path .build --arch arm64 --product FiberHomeCPEManager
-swift build --disable-sandbox --scratch-path .build --arch arm64 --product FiberHomeCPEManagerWidget
 bin="$(swift build --disable-sandbox --scratch-path .build --arch arm64 --show-bin-path)"
 
 app="$PWD/build/FiberHomeCPEManager.app"
-ext="$app/Contents/PlugIns/FiberHomeCPEManagerWidget.appex"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-mkdir -p "$ext/Contents/MacOS" "$ext/Contents/Resources"
 
 cp "$bin/FiberHomeCPEManager" "$app/Contents/MacOS/FiberHomeCPEManager"
 cp Packaging/Info.plist "$app/Contents/Info.plist"
@@ -37,16 +34,9 @@ for resource in "$bin"/*.bundle; do
   [[ -d "$resource" ]] && cp -R "$resource" "$app/Contents/Resources/"
 done
 
-cp "$bin/FiberHomeCPEManagerWidget" "$ext/Contents/MacOS/FiberHomeCPEManagerWidget"
-cp Packaging/FiberHomeCPEManagerWidgetInfo.plist "$ext/Contents/Info.plist"
-
-# Sign inside-out: the extension first, then the containing app.
-codesign --force --sign - --options runtime --entitlements Packaging/FiberHomeCPEManagerWidget.entitlements --timestamp=none "$ext"
 codesign --force --sign - --options runtime --entitlements Packaging/FiberHomeCPEManager.entitlements --timestamp=none "$app"
 codesign --verify --strict --deep "$app"
 
-# Register the app with LaunchServices and the widget with PlugInKit so the desktop
-# gallery can see the extension without a reboot.
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
   -f "$app" >/dev/null 2>&1 || true
 

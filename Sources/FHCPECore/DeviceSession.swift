@@ -1,10 +1,6 @@
 import Foundation
 
 /// One refresh cycle: the aggregate snapshot plus the volatile device list.
-///
-/// The device list is deliberately kept *out* of `DeviceSnapshot` so the value written
-/// to the widget container (see `WidgetSnapshot`) cannot accidentally carry host names,
-/// MAC addresses or IPs.
 public struct SessionReading: Sendable {
     public var snapshot: DeviceSnapshot
     public var devices: [ConnectedDevice]

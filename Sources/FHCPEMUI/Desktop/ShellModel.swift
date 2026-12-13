@@ -34,17 +34,23 @@ public enum DesktopSection: String, CaseIterable, Identifiable, Sendable, Hashab
 
 /// Top-level route state for the macOS Desktop shell.
 public enum ShellRoute: Equatable, Sendable {
-    case connect, main, cellular, about, ddns, portMapping
+    case connect, main, cellular, ddns, portMapping
 }
 
 /// Observable view model backing the macOS Desktop application (`DesktopShellView`).
 @MainActor @Observable public final class ShellModel {
+    public static let throughputWindowSeconds: Int = 90
+    public static let throughputSampleIntervalSeconds: Int = 3
+    /// 90-second window sampled every 3 seconds = 30 intervals = 31 plotted points (`-90s` … `Now`).
+    public static let maxThroughputSamples: Int = (throughputWindowSeconds / throughputSampleIntervalSeconds) + 1
+
     public let notices = AppNoticeCenter()
     public var route: ShellRoute
     public var tab: Int
     public var desktopSection: DesktopSection = .overview
     public var sidebarVisible = true
     public var desktopSettingsPresented = false
+    public var desktopSettingsRoute: DesktopSettingsSheet.Route = .main
     public var data: PageData
     public var throughputHistory: [ThroughputSample] = []
     public var rebooting = false
@@ -80,14 +86,10 @@ public enum ShellRoute: Equatable, Sendable {
     public var draftAddress: String
     public var draftUsername: String
     public var draftPassword: String
-    /// Legacy menu-bar style preference kept for backward compatibility with Preferences.
-    public var menuBarStyle: MenuBarStyle = .default
     /// Active theme preset (`chatGPTGlass`, `mistBlue`, `warmOat`, `quietQuartz`, or `custom`).
     public var themePreset: AppThemePreset = LiquidTokens.currentTheme
     /// Persisted manual custom color overrides for Light & Dark modes.
     public var customThemeColors: CustomThemeColors = LiquidTokens.customColors
-    /// Dock presence state kept for backward compatibility with AppStore tests.
-    public var showInDock: Bool = true
     /// Whether the app currently stores a remembered credential in Keychain.
     public var isRememberingCredential: Bool = false
     /// Bare host of the connected device.
@@ -119,7 +121,6 @@ public enum ShellRoute: Equatable, Sendable {
     public var connect: () -> Void = {}
     public var openCellular: () -> Void = {}
     public var closeCellular: () -> Void = {}
-    public var closeAbout: () -> Void = {}
     public var setAirplaneMode: (Bool) -> Void = { _ in }
     public var setCellularData: (Bool) -> Void = { _ in }
     public var saveAntenna: (Bool, AntennaType) -> Void = { _, _ in }
@@ -178,8 +179,6 @@ public enum ShellRoute: Equatable, Sendable {
     public var quit: () -> Void = {}
     public var refreshNow: () -> Void = {}
     public var openDesktopWindow: () -> Void = {}
-    public var setShowInDock: (Bool) -> Void = { _ in }
-    public var setMenuBarStyle: (MenuBarStyle) -> Void = { _ in }
     public var setThemePreset: (AppThemePreset) -> Void = { preset in
         Preferences().themePreset = preset
         LiquidTokens.applyTheme(preset)
@@ -195,19 +194,17 @@ public enum ShellRoute: Equatable, Sendable {
 
     public init(route: ShellRoute = .connect, tab: Int = 0, data: PageData = PageData(snapshot: nil),
                 devices: [ConnectedDevice] = [], cells: [CellRecord] = [], lockMode: LockMode = .automatic,
-                address: String = "192.168.8.1", username: String = "admin", password: String = "",
-                menuBarStyle: MenuBarStyle = .default) {
+                address: String = "192.168.8.1", username: String = "admin", password: String = "") {
         self.route = route; self.tab = tab; self.data = data; self.devices = devices
         self.cells = cells; self.lockMode = lockMode
         self.draftAddress = address; self.draftUsername = username; self.draftPassword = password
-        self.menuBarStyle = menuBarStyle
     }
 
     public func recordThroughput(downloadBps: Double?, uploadBps: Double?) {
         guard let dl = downloadBps, let ul = uploadBps, dl.isFinite, ul.isFinite else { return }
         throughputHistory.append(ThroughputSample(downloadBps: dl, uploadBps: ul))
-        if throughputHistory.count > 36 {
-            throughputHistory.removeFirst(throughputHistory.count - 36)
+        if throughputHistory.count > Self.maxThroughputSamples {
+            throughputHistory.removeFirst(throughputHistory.count - Self.maxThroughputSamples)
         }
     }
 

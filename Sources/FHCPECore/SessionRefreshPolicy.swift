@@ -1,7 +1,7 @@
 import Foundation
 
-/// The authenticated session outlives the popover. Protected samples stay current;
-/// heartbeat checks authentication; refresh_timeout renews activity separately.
+/// Protected samples refresh every 3 seconds; heartbeat checks authentication;
+/// refresh_timeout renews activity separately.
 public enum SessionRefreshPolicy {
     public static let heartbeatInterval: TimeInterval = 30
     public static let dataInterval: TimeInterval = 3

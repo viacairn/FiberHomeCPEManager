@@ -7,20 +7,8 @@ import FHCPECore
 public enum Theme {
     // MARK: Geometry
 
-    /// Compact popover dimensions tuned for high-density bilingual telemetry.
-    public static let compactWidth: CGFloat = 384
-    public static let compactHeight: CGFloat = 620
-    /// Ultra-compact menu-bar popover (live speed + data usage only).
-    public static let quickPopoverWidth: CGFloat = 304
-    public static let quickPopoverHeight: CGFloat = 224
     public static let contentPadding: CGFloat = 14
-    public static let tabBarHeight: CGFloat = 50
     public static let inlineControlRowHeight: CGFloat = 24
-    public static let topInset: CGFloat = 12
-    public static let globalTitleHeight: CGFloat = 26
-    public static let globalTitleGap: CGFloat = 8
-    public static let tabBarGap: CGFloat = 10
-    public static let tabBarBottomInset: CGFloat = 14
 
     /// Formal Desktop macOS window dimensions (tightly fitted so Home & Cellular both fit flat without scrolling).
     public static let desktopDefaultWidth: CGFloat = 1056
@@ -28,11 +16,6 @@ public enum Theme {
     public static let desktopMinWidth: CGFloat = 860
     public static let desktopMinHeight: CGFloat = 560
     public static let desktopSidebarWidth: CGFloat = 204
-
-    public static var canvasHeight: CGFloat {
-        compactHeight - topInset - tabBarGap - tabBarHeight - tabBarBottomInset
-    }
-    public static let tabBarRadius: CGFloat = LiquidTokens.Radius.capsule
 
     /// Concentric corner radius scale for macOS 27 Liquid Glass.
     public enum Radius {

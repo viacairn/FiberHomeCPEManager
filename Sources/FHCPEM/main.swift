@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import WidgetKit
 import FHCPECore
 import FHCPEMUI
 
@@ -8,11 +7,8 @@ import FHCPEMUI
 
 /// Entry point.
 ///
-/// This is deliberately a plain AppKit application (`NSApplication` + delegate) rather than
-/// a SwiftUI `App`. Every SwiftUI scene type — including an empty `Settings { EmptyView() }`
-/// — installs a window that becomes the app's main window; that window then intercepts the
-/// status-item click and covered the popover (observed as a stray 900×450 window). The UI
-/// inside the popover is still SwiftUI, hosted by `NSHostingController`.
+/// Plain AppKit `NSApplication` + `AppDelegate` hosting `DesktopShellView` inside an
+/// `NSHostingController` so window sizing, keyboard shortcuts, and menus stay deterministic.
 @main
 struct FiberHomeCPEManagerApp {
     /// The delegate must stay alive for the process lifetime; `NSApplication.delegate` is
@@ -48,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         wireWindowCallbacks(store: store)
         installMainMenu()
         installKeyboardShortcuts()
-        store.startMenuBarRefresh()
+        store.startRefresh()
         store.restoreSavedSessionIfRequested()
         observeMenuTracking()
         observeLanguageChanges()
@@ -416,7 +412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 // MARK: - Store
 
-/// Owns the session, the refresh cadence and the widget hand-off. All device work happens
+/// Owns the session and refresh cadence. All device work happens
 /// in `DeviceSession`; this type only translates results into view state.
 @MainActor @Observable final class AppStore {
     let model = ShellModel()
@@ -431,7 +427,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// repopulate a page after its live data has been erased.
     private var dataEpoch = UUID()
     private var uplinkOperationID: UUID?
-    private var aboutReturnRoute: ShellRoute = .connect
     private var radioReadInFlight = false
     private var radioReadGeneration = 0
     private var mobileReadInFlight = false
@@ -450,25 +445,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// disk: the array is in-memory state, refreshed from get_sms_data.
     private var smsRefreshQueue = SMSRefreshQueue()
     private var lastSMSReadAt = Date.distantPast
-    private var popoverVisible = false
     private var desktopWindowVisible = false
 
     private let keychain = CredentialStore()
-    /// Set by the delegate; invoked after every sample so the status item redraws.
-    var onStatusItemNeedsUpdate: (() -> Void)?
-
-    private let widgetStore: SharedSnapshotStore?
     private let preferences: Preferences
     private let autoStartRefresh: Bool
     private let reconnectInitialDelay: Duration
     private let reconnectRetryDelay: Duration
     private var languageObserver: NSObjectProtocol?
-
-    private var lastWidgetReloadAt = Date.distantPast
-    private var lastWidgetState: WidgetSnapshot.State?
-    private var lastWidgetLanguage: AppLanguage?
-    private static let widgetReloadInterval: TimeInterval = 45
-    private(set) var widgetTimelineReloadCount = 0
 
     var language: AppLanguage
     var stale = false
@@ -477,26 +461,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: Lifecycle
 
     init(preferences: Preferences = Preferences(),
-         widgetStore: SharedSnapshotStore? = SharedSnapshotStore(),
          autoStartRefresh: Bool = true,
          reconnectInitialDelay: Duration = .seconds(8),
          reconnectRetryDelay: Duration = .seconds(2)) {
         self.preferences = preferences
-        self.widgetStore = widgetStore
         self.autoStartRefresh = autoStartRefresh
         self.reconnectInitialDelay = reconnectInitialDelay
         self.reconnectRetryDelay = reconnectRetryDelay
         self.language = preferences.language
-        model.menuBarStyle = preferences.menuBarStyle
         model.themePreset = preferences.themePreset
         model.customThemeColors = preferences.customThemeColors
         LiquidTokens.applyTheme(preferences.themePreset, customColors: preferences.customThemeColors)
-        model.showInDock = preferences.showInDock
         model.isRememberingCredential = preferences.rememberConnection
         model.draftAddress = GatewayDetector.detectDefaultGateway() ?? model.draftAddress
         wireCallbacks()
         observeLanguageChanges()
-        publishWidget(WidgetSnapshot(state: .disconnected, language: language), forceReload: true)
     }
 
     func shutdown() {
@@ -505,13 +484,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.languageObserver = nil
         }
         disconnectSession(preservingDraft: false)
-    }
-
-    var showInDock: Bool { model.showInDock }
-
-    func setShowInDock(_ show: Bool) {
-        preferences.showInDock = show
-        model.showInDock = show
     }
 
     var themePreset: AppThemePreset { model.themePreset }
@@ -534,9 +506,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func setLanguage(_ newLanguage: AppLanguage) {
         preferences.language = newLanguage
         language = newLanguage
-        widgetStore?.writeLanguage(newLanguage)
-        republishWidgetForLanguageChange()
-        onStatusItemNeedsUpdate?()
     }
 
     private func observeLanguageChanges() {
@@ -557,19 +526,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if language != resolved {
             language = resolved
         }
-        republishWidgetForLanguageChange()
-        onStatusItemNeedsUpdate?()
-    }
-
-    private func republishWidgetForLanguageChange() {
-        let currentLanguage = language
-        L10n.withLanguage(currentLanguage) {
-            if model.data.isLive, let snapshot = model.data.snapshot {
-                publishWidget(WidgetSnapshot(snapshot: snapshot, stale: stale, language: currentLanguage))
-            } else {
-                publishWidget(WidgetSnapshot(state: .disconnected, language: currentLanguage))
-            }
-        }
     }
 
     private func wireCallbacks() {
@@ -586,10 +542,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.reloadRadioLocks()
         }
         model.closeCellular = { [weak self] in self?.model.route = .main }
-        model.closeAbout = { [weak self] in
-            guard let self else { return }
-            self.model.route = self.aboutReturnRoute == .connect && self.model.data.isLive ? .main : self.aboutReturnRoute
-        }
         model.setCellLockEnabled = { [weak self] enabled in
             self?.mutateRadioLocks(enabled
                 ? L10n.t("已开启小区锁定", "Cell lock enabled")
@@ -735,21 +687,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func activate() {
-        // Opening the panel must not cancel a protected read already in flight.
-        // The same loop runs while the popover is closed.
+        // Opening the window must not cancel a protected read already in flight.
         startRefresh()
-    }
-
-    /// AppKit reports the actual panel lifetime. A retained conversation route while the
-    /// panel is closed must not consume incoming messages that the user has not seen.
-    func setPopoverVisible(_ visible: Bool) {
-        popoverVisible = visible
-        guard visible else { return }
-        activate()
-        if model.route == .main, model.tab == 3 {
-            markVisibleThreadRead()
-            reloadMessages(quiet: true)
-        }
     }
 
     func setDesktopWindowVisible(_ visible: Bool) {
@@ -763,9 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private var visibleSMSConversationID: String? {
-        let popoverShowingSMS = popoverVisible && model.route == .main && model.tab == 3 && model.smsRoute != .threads
-        let desktopShowingSMS = desktopWindowVisible && model.route != .connect && model.desktopSection == .sms
-        guard popoverShowingSMS || desktopShowingSMS else { return nil }
+        guard desktopWindowVisible && model.route != .connect && model.desktopSection == .sms else { return nil }
         if model.smsRoute == .compose {
             let number = model.draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
             return number.isEmpty ? nil : number
@@ -779,49 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         markThreadRead(thread)
     }
 
-    // MARK: Menu-bar text
-
-    var menuSignalLevel: Int? {
-        guard model.data.isLive else { return nil }
-        return model.data.snapshot?.signalBars
-    }
-
-    var menuBarStyle: MenuBarStyle { model.menuBarStyle }
-
-    /// The segment draws its own signal bars, so the label carries only the reading.
-    var menuLabelText: String {
-        MenuBarText.label(for: model.data.isLive ? model.data.snapshot : nil,
-                          style: model.menuBarStyle, stale: stale)
-    }
-
-    var menuAccessibilityLabel: String {
-        if !model.data.connected {
-            return L10n.t("FiberHomeCPEManager，未连接", "FiberHomeCPEManager, disconnected")
-        }
-        let signal = model.data.signalBars.map {
-            L10n.format("%d 格信号", "%d signal bars", $0)
-        } ?? L10n.t("信号未知", "signal unknown")
-        let label = menuLabelText
-        if label.isEmpty {
-            return L10n.format("FiberHomeCPEManager，%@，%@",
-                               "FiberHomeCPEManager, %@, %@",
-                               model.data.network, signal)
-        }
-        return L10n.format("FiberHomeCPEManager，%@，%@，%@",
-                           "FiberHomeCPEManager, %@, %@, %@",
-                           model.data.network, signal, label)
-    }
-
-    func startMenuBarRefresh() {
-        startRefresh()
-    }
-
     // MARK: Connection
-
-    func openAbout() {
-        if model.route != .about { aboutReturnRoute = model.route }
-        model.route = .about
-    }
 
     /// Explicit sign-in also lets the user choose another router or account.
     func relogin() {
@@ -965,15 +860,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 // leave a secret sitting in a visible field.
                 self.model.draftPassword = ""
                 self.startRefresh()
-                self.onStatusItemNeedsUpdate?()
                 // Conversations come from `get_sms_data`; load them once the session is live
                 // so the SMS tab is populated before the user opens it.
                 self.reloadMessages()
                 self.reloadSettings()
                 self.reloadRadioLocks()
                 self.reloadReservations()
-                self.publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: self.language),
-                                   forceReload: true)
             } catch {
                 guard self.generation == id else { return }
                 self.model.busy = false
@@ -986,11 +878,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if clearPassword { self.model.draftPassword = "" }
                 self.model.connectError = error.localizedDescription
                     + (clearPassword ? L10n.t(" 密码已清空，请重新输入。", " Password cleared; please re-enter.") : "")
-                self.publishWidget(WidgetSnapshot(state: .disconnected, language: self.language))
                 self.session = nil
                 self.activeSessionID = nil
                 self.model.route = .connect
-                self.onStatusItemNeedsUpdate?()
                 await next.close()
             }
         }
@@ -1124,14 +1014,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         apply(reading)
         model.data.connected = true
         stale = false
-        publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: language),
-                      forceReload: true)
         reloadSettings()
         reloadRadioLocks()
         reloadReservations()
         reloadMessages()
         startRefresh()
-        onStatusItemNeedsUpdate?()
     }
 
 
@@ -1202,8 +1089,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         reservationInFlight = false
         lastSettingsReadAt = .distantPast; lastSMSReadAt = .distantPast
         stale = true
-        publishWidget(WidgetSnapshot(state: .disconnected, language: language))
-        onStatusItemNeedsUpdate?()
     }
 
     /// Returns true when the caller must stop publishing its result or reminder.
@@ -1254,7 +1139,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard self.activeSessionID == id, !Task.isCancelled else { return }
                 self.apply(reading)
                 self.stale = false
-                self.publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: self.language))
                 self.reloadSettings(quiet: true)
                 self.reloadRadioLocks(); self.reloadReservations()
                 self.reloadMessages(quiet: true)
@@ -1340,9 +1224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Refresh
 
-    /// Three seconds while the popover is open, and the same cadence for the menu-bar label
-    /// so the reading does not visibly freeze when the popover closes. Only one request
-    /// batch is ever started by this loop; LocalTransport serialises the device calls.
+    /// Polls telemetry every 3 seconds so the 90-second traffic waveform stays continuous.
+    /// Only one request batch is ever started by this loop; LocalTransport serialises the device calls.
     func startRefresh() {
         guard autoStartRefresh, refreshTask == nil, session != nil else { return }
         refreshTask = Task { [weak self] in
@@ -1358,12 +1241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// One traffic sample. Settings are read separately when relevant:
-    /// - on entering the Controls tab (ShellView's onChange)
-    /// - on a manual refresh (⌘R / context menu / empty-state reload)
-    /// - every 3 s while the Controls tab is visible, silently
+    /// - on entering Router / Cellular workspaces
+    /// - on a manual refresh (⌘R / refresh button)
+    /// - every 3 s while Router / Cellular is visible, silently
     ///
-    /// A background read never sets settingsBusy, so the
-    /// switches no longer dim/flicker in time with the traffic refresh.
+    /// A background read never sets settingsBusy, so switches never dim/flicker.
     func refreshOnce(includeSettings: Bool = false) async {
         guard let session, let id = activeSessionID, !model.busy, uplinkOperationID == nil else { return }
         let epoch = dataEpoch
@@ -1375,9 +1257,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             apply(reading)
             stale = false
             if !model.data.connected { model.data.connected = true }
-            publishWidget(WidgetSnapshot(snapshot: reading.snapshot, stale: false, language: language))
-            let controlsVisible = (popoverVisible && model.route == .main && model.tab == 2)
-                || (desktopWindowVisible && model.route != .connect && (model.desktopSection == .router || model.desktopSection == .cellular))
+            let controlsVisible = desktopWindowVisible && model.route != .connect
+                && (model.desktopSection == .router || model.desktopSection == .cellular)
             let settingsDue = !wasLive || includeSettings
                 || (controlsVisible
                     && Date().timeIntervalSince(lastSettingsReadAt) >= Self.settingsRefreshInterval)
@@ -1392,8 +1273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             // The SMS page hits `get_sms_data` every 3 seconds while visible,
             // AND immediately whenever the device's reported `smsCount` changes.
-            let smsVisible = (popoverVisible && model.route == .main && model.tab == 3)
-                || (desktopWindowVisible && model.route != .connect && model.desktopSection == .sms)
+            let smsVisible = desktopWindowVisible && model.route != .connect && model.desktopSection == .sms
             let smsCountChanged = reading.snapshot.smsCount != previousSMSCount
             if !wasLive || smsCountChanged || (smsVisible && SMSRefreshPolicy.isDue(lastRead: lastSMSReadAt)) {
                 reloadMessages(quiet: true)
@@ -1427,18 +1307,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let nextLanAddress = currentCredentials.flatMap { try? DeviceAddress($0.address).hostText } ?? ""
         if model.lanAddress != nextLanAddress { model.lanAddress = nextLanAddress }
         if model.statusMessage != nil { model.statusMessage = nil }
-        onStatusItemNeedsUpdate?()
         // Prime the in-memory controls state as soon as this connection is usable.
         // The first Controls click must not be the first mobile-network API request.
         if firstLiveReading { reloadMobileNetwork() }
-    }
-
-    /// Persists the display style and refreshes the menu-bar item. Called whenever the
-    /// user changes the picker; the refresh loop must never overwrite this value.
-    func setMenuBarStyle(_ style: MenuBarStyle) {
-        guard style != preferences.menuBarStyle else { return }
-        preferences.menuBarStyle = style
-        model.menuBarStyle = style
     }
 
     /// Until the scan contract is verified, the discoverable list contains only the
@@ -1449,23 +1320,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return [CellRecord(tech: snapshot.activeTech == .unknown ? .nr : snapshot.activeTech,
                            band: band, pci: pci, channel: radio.arfcn,
                            rsrp: radio.rsrp, sinr: radio.sinr, state: .serving)]
-    }
-
-    // MARK: Widget hand-off
-
-    private func publishWidget(_ snapshot: WidgetSnapshot, forceReload: Bool = false) {
-        guard let widgetStore else { return }
-        widgetStore.write(snapshot)
-        let now = Date()
-        let stateChanged = snapshot.state != lastWidgetState || snapshot.language != lastWidgetLanguage
-        let intervalElapsed = now.timeIntervalSince(lastWidgetReloadAt) >= Self.widgetReloadInterval
-        if forceReload || stateChanged || intervalElapsed {
-            lastWidgetState = snapshot.state
-            lastWidgetLanguage = snapshot.language
-            lastWidgetReloadAt = now
-            widgetTimelineReloadCount += 1
-            WidgetCenter.shared.reloadAllTimelines()
-        }
     }
 
     // MARK: Secondary actions

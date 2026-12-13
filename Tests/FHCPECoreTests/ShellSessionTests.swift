@@ -67,7 +67,6 @@ import SwiftUI
 
         let store = AppStore(
             preferences: Preferences(defaults: defaults),
-            widgetStore: nil,
             autoStartRefresh: false
         )
         defer { store.shutdown() }
@@ -77,7 +76,7 @@ import SwiftUI
 
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(5))
-        while !(store.model.data.isLive && !store.model.busy), clock.now < deadline {
+        while !(store.model.data.isLive && !store.model.busy && store.model.smsLastSync != nil), clock.now < deadline {
             try await clock.sleep(for: .milliseconds(10))
         }
         try #require(store.model.data.isLive)

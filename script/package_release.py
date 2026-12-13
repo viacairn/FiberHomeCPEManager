@@ -86,30 +86,19 @@ def audit_app(app, plan, architectures):
         if findings:
             raise RuntimeError("Artifact privacy check failed: " + name + ": " + ", ".join(findings))
         files += 1
-    widget = app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex"
-    infos = {}
-    entitlements = {}
-    for component in [app, widget]:
-        info = plistlib.loads((component / "Contents/Info.plist").read_bytes())
-        infos[component] = info
-        binary = component / "Contents/MacOS" / info["CFBundleExecutable"]
-        actual = set(run("lipo", "-archs", binary, capture=True).decode().split())
-        if actual != set(architectures):
-            raise RuntimeError("Incorrect release architectures")
-        run("codesign", "--verify", "--strict", component)
-        raw_entitlements = run("codesign", "--display", "--entitlements", "-", "--xml", component, capture=True)
-        entitlements[component] = plistlib.loads(raw_entitlements) if raw_entitlements.strip() else {}
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    binary = app / "Contents/MacOS" / info["CFBundleExecutable"]
+    actual = set(run("lipo", "-archs", binary, capture=True).decode().split())
+    if actual != set(architectures):
+        raise RuntimeError("Incorrect release architectures")
+    run("codesign", "--verify", "--strict", app)
     if not (app / "Contents/Resources/LICENSE").is_file() or not (app / "Contents/Resources/NOTICE").is_file():
         raise RuntimeError("Missing distribution license or notice")
     for key in ("CFBundleShortVersionString", "CFBundleVersion"):
-        app_value = infos[app].get(key)
-        widget_value = infos[widget].get(key)
-        if not app_value or app_value != widget_value:
-            raise RuntimeError(f"App and widget {key} mismatch: {app_value!r} != {widget_value!r}")
-    app_groups = entitlements[app].get("com.apple.security.application-groups") or []
-    widget_groups = entitlements[widget].get("com.apple.security.application-groups") or []
-    if not app_groups or set(app_groups) != set(widget_groups):
-        raise RuntimeError(f"App and widget App Group entitlements mismatch: {app_groups!r} != {widget_groups!r}")
+        if not info.get(key):
+            raise RuntimeError(f"Missing {key} in app Info.plist")
+    if (app / "Contents/PlugIns").exists():
+        raise RuntimeError("Unexpected PlugIns directory in desktop-only bundle")
     run("codesign", "--verify", "--strict", "--deep", app)
     return files
 
@@ -158,34 +147,27 @@ def build_app(work, destination_dir, names, architectures):
         build.extend(["-Xswiftc", "-file-prefix-map", "-Xswiftc", original + "=" + replacement,
                       "-Xswiftc", "-debug-prefix-map", "-Xswiftc", original + "=" + replacement,
                       "-Xcc", "-ffile-prefix-map=" + original + "=" + replacement])
-    for product in [APP_NAME, APP_NAME + "Widget"]:
-        run(*build, "--product", product, cwd=source, env=env)
+    run(*build, "--product", APP_NAME, cwd=source, env=env)
     bin_path = Path(run(*build, "--show-bin-path", cwd=source, env=env, capture=True).decode().strip().splitlines()[-1])
     destination_dir.mkdir(parents=True, exist_ok=True)
     app = destination_dir / (APP_NAME + ".app")
     if app.exists():
         shutil.rmtree(app)
-    extension = app / "Contents/PlugIns/FiberHomeCPEManagerWidget.appex"
-    for component, executable, plist, entitlements in [
-        (extension, APP_NAME + "Widget", "FiberHomeCPEManagerWidgetInfo.plist", "FiberHomeCPEManagerWidget.entitlements"),
-        (app, APP_NAME, "Info.plist", "FiberHomeCPEManager.entitlements"),
-    ]:
-        (component / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
-        (component / "Contents/Resources").mkdir(parents=True, exist_ok=True)
-        binary = component / "Contents/MacOS" / executable
-        shutil.copyfile(bin_path / executable, binary)
-        binary.chmod(0o755)
-        run("strip", "-S", "-x", binary)
-        shutil.copyfile(source / "Packaging" / plist, component / "Contents/Info.plist")
-        if component == app:
-            shutil.copyfile(source / "Packaging/AppIcon.icns", component / "Contents/Resources/AppIcon.icns")
-            for resource in bin_path.glob("*.bundle"):
-                shutil.copytree(resource, component / "Contents/Resources" / resource.name)
-            for name in ["LICENSE", "NOTICE"]:
-                shutil.copyfile(source / name, component / "Contents/Resources" / name)
-        run("xattr", "-cr", component)
-        run("codesign", "--force", "--sign", "-", "--options", "runtime", "--timestamp=none",
-            "--entitlements", source / "Packaging" / entitlements, component)
+    (app / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
+    (app / "Contents/Resources").mkdir(parents=True, exist_ok=True)
+    binary = app / "Contents/MacOS" / APP_NAME
+    shutil.copyfile(bin_path / APP_NAME, binary)
+    binary.chmod(0o755)
+    run("strip", "-S", "-x", binary)
+    shutil.copyfile(source / "Packaging/Info.plist", app / "Contents/Info.plist")
+    shutil.copyfile(source / "Packaging/AppIcon.icns", app / "Contents/Resources/AppIcon.icns")
+    for resource in bin_path.glob("*.bundle"):
+        shutil.copytree(resource, app / "Contents/Resources" / resource.name)
+    for name in ["LICENSE", "NOTICE"]:
+        shutil.copyfile(source / name, app / "Contents/Resources" / name)
+    run("xattr", "-cr", app)
+    run("codesign", "--force", "--sign", "-", "--options", "runtime", "--timestamp=none",
+        "--entitlements", source / "Packaging/FiberHomeCPEManager.entitlements", app)
     return app
 
 

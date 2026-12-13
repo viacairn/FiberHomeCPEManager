@@ -102,7 +102,6 @@ private final class FaultProxy: @unchecked Sendable {
 @MainActor @Suite(.serialized)
 struct AppStoreOrchestrationTests {
     private func connectedStore(
-        widgetStore: SharedSnapshotStore? = nil,
         _ body: @MainActor (AppStore, FakeCPE) async throws -> Void
     ) async throws {
         let server = try FakeCPE()
@@ -113,7 +112,6 @@ struct AppStoreOrchestrationTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = AppStore(
             preferences: Preferences(defaults: defaults),
-            widgetStore: widgetStore,
             autoStartRefresh: false,
             reconnectInitialDelay: .milliseconds(20),
             reconnectRetryDelay: .milliseconds(30)
@@ -140,7 +138,6 @@ struct AppStoreOrchestrationTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = AppStore(
             preferences: Preferences(defaults: defaults),
-            widgetStore: nil,
             autoStartRefresh: false,
             reconnectInitialDelay: .milliseconds(20),
             reconnectRetryDelay: .milliseconds(30)
@@ -293,7 +290,7 @@ struct AppStoreOrchestrationTests {
         let suite = "fhcpem.connecterror.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let store = AppStore(preferences: Preferences(defaults: defaults), widgetStore: nil, autoStartRefresh: false)
+        let store = AppStore(preferences: Preferences(defaults: defaults), autoStartRefresh: false)
         defer { store.shutdown() }
 
         L10n.withLanguage(.en) {
@@ -321,27 +318,12 @@ struct AppStoreOrchestrationTests {
         }
     }
 
-    @Test func widgetPublishingWritesLiveOnConnectThrottlesSamplesAndReloadsOnLanguageChange() async throws {
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("fhcpem-widget-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        let widgetStore = SharedSnapshotStore(directory: tempDir)
-
-        try await connectedStore(widgetStore: widgetStore) { store, _ in
-            #expect(widgetStore.read()?.state == .connected)
-            let reloadsAfterConnect = store.widgetTimelineReloadCount
-            #expect(reloadsAfterConnect == 2) // 1 for initial disconnected + 1 for connect
-
-            await store.refreshOnce()
-            await store.refreshOnce()
-            #expect(widgetStore.read()?.state == .connected)
-            #expect(store.widgetTimelineReloadCount == reloadsAfterConnect)
-
+    @Test func languagePreferenceUpdatesStoreState() async throws {
+        try await connectedStore { store, _ in
             store.setLanguage(.en)
             #expect(store.language == .en)
-            #expect(widgetStore.readLanguage() == .en)
-            #expect(widgetStore.read()?.language == .en)
-            #expect(store.widgetTimelineReloadCount == reloadsAfterConnect + 1)
+            store.setLanguage(.zhHans)
+            #expect(store.language == .zhHans)
         }
     }
 }

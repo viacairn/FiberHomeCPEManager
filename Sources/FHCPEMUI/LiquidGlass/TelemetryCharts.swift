@@ -230,51 +230,82 @@ public struct LivePulseDot: View {
 // MARK: - Interactive Dual-Series Throughput Chart
 
 /// High-clarity dual-series live traffic chart (Download + Upload) rendered on a single
-/// Metal-backed Canvas with calibrated Y-axis gridlines and interactive pointer hover scrubbing.
+/// Metal-backed Canvas with a fixed 90-second right-aligned timeline, calibrated Y-axis
+/// gridlines, X-axis time ticks, and interactive pointer hover scrubbing.
 public struct DualThroughputChart: View {
     public let samples: [ThroughputSample]
     public let downloadColor: Color
     public let uploadColor: Color
-    public var height: CGFloat = 144
+    public var height: CGFloat = 132
+    public var maxSamples: Int = 31
+    public var windowSeconds: Int = 90
     @Binding public var hoveredIndex: Int?
 
     public init(
         samples: [ThroughputSample],
         downloadColor: Color = LiquidTokens.trafficDownload,
         uploadColor: Color = LiquidTokens.trafficUpload,
-        height: CGFloat = 144,
+        height: CGFloat = 132,
+        maxSamples: Int = 31,
+        windowSeconds: Int = 90,
         hoveredIndex: Binding<Int?> = .constant(nil)
     ) {
         self.samples = samples
         self.downloadColor = downloadColor
         self.uploadColor = uploadColor
         self.height = height
+        self.maxSamples = max(2, maxSamples)
+        self.windowSeconds = max(3, windowSeconds)
         self._hoveredIndex = hoveredIndex
     }
 
+    private var visibleSamples: [ThroughputSample] {
+        samples.count > maxSamples ? Array(samples.suffix(maxSamples)) : samples
+    }
+
     private var peakBps: Double {
-        let maxDL = samples.map(\.downloadBps).max() ?? 0
-        let maxUL = samples.map(\.uploadBps).max() ?? 0
+        let visible = visibleSamples
+        let maxDL = visible.map(\.downloadBps).max() ?? 0
+        let maxUL = visible.map(\.uploadBps).max() ?? 0
         let raw = max(maxDL, maxUL, 1_000_000) // floor at 1 Mbps for calm idle scale
         return niceCeiling(raw * 1.15)
     }
 
     public var body: some View {
+        let visible = visibleSamples
         let ceiling = peakBps
         let midLabel = formatAxisRate(ceiling * 0.5)
         let topLabel = formatAxisRate(ceiling)
+        let totalSlots = max(2, maxSamples)
 
         GeometryReader { geo in
-            let axisWidth: CGFloat = 54
+            let axisWidth: CGFloat = 52
+            let xAxisHeight: CGFloat = 15
+            let rightPad: CGFloat = 5
             let plotWidth = max(10, geo.size.width - axisWidth)
-            let topPad: CGFloat = 8
-            let bottomPad: CGFloat = 8
-            let plotHeight = max(10, geo.size.height - topPad - bottomPad)
+            let topPad: CGFloat = 7
+            let bottomPad: CGFloat = 4
+            let plotHeight = max(10, geo.size.height - topPad - bottomPad - xAxisHeight)
+            let usableW = max(1, plotWidth - rightPad)
 
             ZStack(alignment: .topTrailing) {
                 Canvas { context, size in
                     let pW = max(10, size.width - axisWidth)
-                    let pH = max(10, size.height - topPad - bottomPad)
+                    let pH = max(10, size.height - topPad - bottomPad - xAxisHeight)
+                    let uW = max(1, pW - rightPad)
+
+                    // Subtle vertical 30s time calibration guides (-60s, -30s)
+                    for frac in [1.0 / 3.0, 2.0 / 3.0] {
+                        let x = CGFloat(frac) * uW
+                        var vLine = Path()
+                        vLine.move(to: CGPoint(x: x, y: topPad))
+                        vLine.addLine(to: CGPoint(x: x, y: topPad + pH))
+                        context.stroke(
+                            vLine,
+                            with: .color(LiquidTokens.border.opacity(0.42)),
+                            style: StrokeStyle(lineWidth: 0.65, dash: [2, 4])
+                        )
+                    }
 
                     // Horizontal calibration guides (100%, 50%, 0%)
                     for ratio in [0.0, 0.5, 1.0] {
@@ -289,8 +320,7 @@ public struct DualThroughputChart: View {
                         )
                     }
 
-                    let usable = samples.count == 1 ? [samples[0], samples[0]] : samples
-                    guard usable.count >= 2 else {
+                    guard !visible.isEmpty else {
                         var idle = Path()
                         idle.move(to: CGPoint(x: 0, y: topPad + pH - 2))
                         idle.addLine(to: CGPoint(x: pW, y: topPad + pH - 2))
@@ -299,55 +329,58 @@ public struct DualThroughputChart: View {
                         return
                     }
 
-                    let rightPad: CGFloat = 5
-                    let stepX = max(1, pW - rightPad) / CGFloat(usable.count - 1)
-                    let dlPts = usable.enumerated().map { idx, s in
+                    let stepX = uW / CGFloat(totalSlots - 1)
+                    let startSlot = totalSlots - visible.count
+
+                    let dlPts = visible.enumerated().map { idx, s in
                         CGPoint(
-                            x: CGFloat(idx) * stepX,
+                            x: CGFloat(startSlot + idx) * stepX,
                             y: topPad + CGFloat(1 - min(1, max(0, s.downloadBps / ceiling))) * pH
                         )
                     }
-                    let ulPts = usable.enumerated().map { idx, s in
+                    let ulPts = visible.enumerated().map { idx, s in
                         CGPoint(
-                            x: CGFloat(idx) * stepX,
+                            x: CGFloat(startSlot + idx) * stepX,
                             y: topPad + CGFloat(1 - min(1, max(0, s.uploadBps / ceiling))) * pH
                         )
                     }
 
-                    // Download gradient area
-                    let dlLine = smoothCurve(points: dlPts)
-                    var dlArea = dlLine
-                    dlArea.addLine(to: CGPoint(x: dlPts.last!.x, y: topPad + pH))
-                    dlArea.addLine(to: CGPoint(x: dlPts.first!.x, y: topPad + pH))
-                    dlArea.closeSubpath()
-                    context.fill(
-                        dlArea,
-                        with: .linearGradient(
-                            Gradient(colors: [downloadColor.opacity(0.24), downloadColor.opacity(0.01)]),
-                            startPoint: CGPoint(x: 0, y: topPad),
-                            endPoint: CGPoint(x: 0, y: topPad + pH)
+                    if dlPts.count >= 2 {
+                        // Download gradient area
+                        let dlLine = smoothCurve(points: dlPts)
+                        var dlArea = dlLine
+                        dlArea.addLine(to: CGPoint(x: dlPts.last!.x, y: topPad + pH))
+                        dlArea.addLine(to: CGPoint(x: dlPts.first!.x, y: topPad + pH))
+                        dlArea.closeSubpath()
+                        context.fill(
+                            dlArea,
+                            with: .linearGradient(
+                                Gradient(colors: [downloadColor.opacity(0.24), downloadColor.opacity(0.01)]),
+                                startPoint: CGPoint(x: 0, y: topPad),
+                                endPoint: CGPoint(x: 0, y: topPad + pH)
+                            )
                         )
-                    )
 
-                    // Upload subtle area + curve
-                    let ulLine = smoothCurve(points: ulPts)
-                    var ulArea = ulLine
-                    ulArea.addLine(to: CGPoint(x: ulPts.last!.x, y: topPad + pH))
-                    ulArea.addLine(to: CGPoint(x: ulPts.first!.x, y: topPad + pH))
-                    ulArea.closeSubpath()
-                    context.fill(
-                        ulArea,
-                        with: .linearGradient(
-                            Gradient(colors: [uploadColor.opacity(0.12), uploadColor.opacity(0.0)]),
-                            startPoint: CGPoint(x: 0, y: topPad),
-                            endPoint: CGPoint(x: 0, y: topPad + pH)
+                        // Upload subtle area + curve
+                        let ulLine = smoothCurve(points: ulPts)
+                        var ulArea = ulLine
+                        ulArea.addLine(to: CGPoint(x: ulPts.last!.x, y: topPad + pH))
+                        ulArea.addLine(to: CGPoint(x: ulPts.first!.x, y: topPad + pH))
+                        ulArea.closeSubpath()
+                        context.fill(
+                            ulArea,
+                            with: .linearGradient(
+                                Gradient(colors: [uploadColor.opacity(0.12), uploadColor.opacity(0.0)]),
+                                startPoint: CGPoint(x: 0, y: topPad),
+                                endPoint: CGPoint(x: 0, y: topPad + pH)
+                            )
                         )
-                    )
 
-                    context.stroke(ulLine, with: .color(uploadColor),
-                                   style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                    context.stroke(dlLine, with: .color(downloadColor),
-                                   style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
+                        context.stroke(ulLine, with: .color(uploadColor),
+                                       style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        context.stroke(dlLine, with: .color(downloadColor),
+                                       style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
+                    }
 
                     // Hover crosshair or terminal live beacons
                     if let hi = hoveredIndex, hi >= 0, hi < dlPts.count {
@@ -367,15 +400,18 @@ public struct DualThroughputChart: View {
                 .onContinuousHover { phase in
                     switch phase {
                     case .active(let location):
-                        guard samples.count >= 2, location.x >= 0, location.x <= plotWidth else {
+                        guard !visible.isEmpty, location.x >= 0, location.x <= plotWidth else {
                             if hoveredIndex != nil { hoveredIndex = nil }
                             return
                         }
-                        let rightPad: CGFloat = 5
-                        let usableW = max(1, plotWidth - rightPad)
-                        let idx = Int(round((location.x / usableW) * CGFloat(samples.count - 1)))
-                        let clamped = min(samples.count - 1, max(0, idx))
-                        if hoveredIndex != clamped { hoveredIndex = clamped }
+                        let slot = Int(round((location.x / usableW) * CGFloat(totalSlots - 1)))
+                        let startSlot = totalSlots - visible.count
+                        let idx = slot - startSlot
+                        if idx >= 0 && idx < visible.count {
+                            if hoveredIndex != idx { hoveredIndex = idx }
+                        } else if hoveredIndex != nil {
+                            hoveredIndex = nil
+                        }
                     case .ended:
                         if hoveredIndex != nil { hoveredIndex = nil }
                     }
@@ -393,6 +429,23 @@ public struct DualThroughputChart: View {
                 .foregroundStyle(LiquidTokens.inkTertiary)
                 .frame(width: axisWidth - 4, height: plotHeight + 8, alignment: .trailing)
                 .padding(.top, max(0, topPad - 4))
+                .allowsHitTesting(false)
+
+                // Calibrated bottom X-axis 90s timeline ticks (-90s, -60s, -30s, Now) aligned to exact guide positions
+                ZStack(alignment: .bottomLeading) {
+                    Text("-\(windowSeconds)s")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("-\(windowSeconds * 2 / 3)s")
+                        .position(x: usableW / 3, y: xAxisHeight * 0.65)
+                    Text("-\(windowSeconds / 3)s")
+                        .position(x: usableW * 2 / 3, y: xAxisHeight * 0.65)
+                    Text(L10n.t("现在", "Now"))
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(LiquidTokens.inkTertiary)
+                .frame(width: usableW, height: xAxisHeight)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .allowsHitTesting(false)
             }
         }

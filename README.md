@@ -24,7 +24,7 @@ Current version **1.1** · Apple Silicon · macOS 14+ (native Liquid Glass on ma
 | Devices | Live LAN client inventory, search and access-type filters (All / 2.4 GHz / 5 GHz / Ethernet), device inspector, custom device icons, inline static DHCP IP assignment/removal, and one-click IP/MAC copy |
 | Device Management | Uplink mode switching (Cellular / Ethernet / Dual-WAN Aggregation), Wi-Fi SSID toggle & inline rename, hardware LED toggle, active cooling fan mode, scheduled & immediate reboot with automatic reconnect, DDNS rules, and port forwarding rules |
 | Appearance & Themes | Dedicated three-level Settings & About sheet with 4 built-in theme presets (Sky Glass, Mist Blue, Warm Oat, Quiet Quartz) plus a Manual Color Studio exposing all 14 Light and 14 Dark UI color tokens, and instant Chinese / English language switching |
-| Desktop Architecture | Pure macOS desktop application with a flat full-height split sidebar, keyboard shortcuts (`⌘1`–`⌘5`, `⌘,`, `⌘R`, `⌘⌃S`), native Roman/Western-only password entry, and a companion macOS WidgetKit extension |
+| Desktop Architecture | Pure macOS desktop application with a flat full-height split sidebar, keyboard shortcuts (`⌘1`–`⌘5`, `⌘,`, `⌘R`, `⌘⌃S`), and native Roman/Western-only password entry |
 
 Telemetry refreshes every 3 seconds and automatically renews router sessions in the background. When the router goes offline or reboots, volatile data is cleared safely; unknown metrics render as `—` while confirmed zero throughput renders as `0`.
 
