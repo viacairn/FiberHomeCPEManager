@@ -257,7 +257,8 @@ enum DeviceRow {
     }
 
     static func onlineText(_ seconds: TimeInterval?) -> String? {
-        guard let seconds, seconds > 0 else { return nil }
+        guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
+        if seconds < 60 { return L10n.t("<1 分", "<1m") }
         return MetricFormatter.formatDuration(seconds)?
             .split(separator: " ").prefix(2).joined(separator: " ")
     }

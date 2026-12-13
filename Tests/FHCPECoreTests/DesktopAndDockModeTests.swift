@@ -200,6 +200,30 @@ import Foundation
         #expect(DesktopSection.router.title == "Router")
     }
 
+    @Test func recentlyConnectedDevicesSortsAscendingByOnlineSecondsWithUnknownLast() {
+        let devices = [
+            ConnectedDevice(id: "d1", name: "NAS", ip: "192.168.8.10", access: .wired, onlineSeconds: 86_400),
+            ConnectedDevice(id: "d2", name: "Unknown B", ip: "192.168.8.15", access: .wifi24G, onlineSeconds: nil),
+            ConnectedDevice(id: "d3", name: "iPad", ip: "192.168.8.12", access: .wifi5G, onlineSeconds: 180),
+            ConnectedDevice(id: "d4", name: "Watch", ip: "192.168.8.13", access: .wifi24G, onlineSeconds: 0),
+            ConnectedDevice(id: "d5", name: "Phone", ip: "192.168.8.11", access: .wifi5G, onlineSeconds: 180),
+            ConnectedDevice(id: "d6", name: "MacBook", ip: "192.168.8.14", access: .wifi5G, onlineSeconds: 3_600),
+            ConnectedDevice(id: "d7", name: "Unknown A", ip: "192.168.8.16", access: .wired, onlineSeconds: nil)
+        ]
+
+        let top5 = DesktopOverviewView.recentlyConnectedDevices(from: devices, limit: 5)
+        #expect(top5.map(\.id) == ["d4", "d3", "d5", "d6", "d1"])
+
+        let all = DesktopOverviewView.recentlyConnectedDevices(from: devices, limit: 10)
+        #expect(all.map(\.id) == ["d4", "d3", "d5", "d6", "d1", "d7", "d2"])
+
+        let subMinute = L10n.withLanguage(.zhHans) { DeviceRow.onlineText(15) }
+        #expect(subMinute == "<1 分")
+        let subMinuteEn = L10n.withLanguage(.en) { DeviceRow.onlineText(0) }
+        #expect(subMinuteEn == "<1m")
+        #expect(DeviceRow.onlineText(nil) == nil)
+    }
+
     @Test func overviewOTPExtractorDetectsCodesWithoutFalsePositives() {
         #expect(OverviewOTPExtractor.extractCode(from: "【示例】您的登录验证码为 482910，5分钟内有效。") == "482910")
         #expect(OverviewOTPExtractor.extractCode(from: "Your verification code is 739104. Do not share.") == "739104")
@@ -246,7 +270,20 @@ import Foundation
         let devices = [
             ConnectedDevice(id: "1", name: "MacBook Pro", ip: "192.168.8.101", access: .wired, mac: "02:00:00:00:00:10", onlineSeconds: 18420),
             ConnectedDevice(id: "2", name: "iPhone", ip: "192.168.8.102", access: .wifi5G, onlineSeconds: 9240),
-            ConnectedDevice(id: "3", name: "Living Room TV", ip: "192.168.8.104", access: .wifi24G, onlineSeconds: 3600)
+            ConnectedDevice(id: "3", name: "Living Room TV", ip: "192.168.8.104", access: .wifi24G, onlineSeconds: 3600),
+            ConnectedDevice(id: "4", name: "iPad Air", ip: "192.168.8.105", access: .wifi5G, onlineSeconds: 420),
+            ConnectedDevice(id: "5", name: "HomePod", ip: "192.168.8.106", access: .wifi24G, onlineSeconds: 35)
+        ]
+        let threads = [
+            SMSThread(phone: "10010", messages: [
+                SMSMessage(id: "m1", sender: "10010", body: "【示例】您的登录验证码为 482910，5分钟内有效。", date: "2026-12-13 16:40:00", isRead: false, isSent: false)
+            ]),
+            SMSThread(phone: "10086", messages: [
+                SMSMessage(id: "m2", sender: "10086", body: "本月套餐剩余流量 42.5 GB，可正常使用 5G 网络。", date: "2026-12-13 16:30:00", isRead: true, isSent: false)
+            ]),
+            SMSThread(phone: "95588", messages: [
+                SMSMessage(id: "m3", sender: "95588", body: "账户动账提醒：尾号 1234 消费人民币 28.00 元。", date: "2026-12-13 15:40:00", isRead: true, isSent: false)
+            ])
         ]
         let cells = [
             CellRecord(tech: .nr, band: "N78", pci: "101", channel: "634464", rsrp: "-83", sinr: "7", state: .serving),
@@ -266,6 +303,7 @@ import Foundation
                 cells: cells,
                 lockMode: .automatic
             )
+            model.threads = threads
             model.desktopSection = section
             model.lanAddress = "192.168.8.1"
             model.radioLocks = RadioLockState(cells: [LockedCell(index: 1, act: 2, arfcn: 634464, pci: 101)], lteBands: [1, 3], nrBands: [41, 78])
@@ -300,6 +338,11 @@ import Foundation
 
             #expect(abs(window.frame.width - defaultSize.width) < 1)
             #expect(abs(window.frame.height - defaultSize.height) < 1)
+
+            if let zoomButton = window.standardWindowButton(.zoomButton) {
+                let zoomFrameInHosting = zoomButton.convert(zoomButton.bounds, to: hosting)
+                #expect(zoomFrameInHosting.maxX <= 78)
+            }
 
             for scroller in allScrollViews(in: hosting) {
                 guard let document = scroller.documentView, scroller.contentSize.width > 0 else { continue }

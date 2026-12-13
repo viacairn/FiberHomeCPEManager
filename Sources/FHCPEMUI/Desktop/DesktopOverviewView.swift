@@ -33,8 +33,8 @@ public enum OverviewOTPExtractor {
 
 /// Core-info Desktop Home dashboard:
 /// - Band 1: Unified Carrier / Dual-WAN / Live Pulse status ribbon
-/// - Band 2: Interactive Live Dual-Series Traffic Graph (64%) + Data Budget & Signal/Hardware Vitals (36%)
-/// - Band 3: 50/50 Live Activity Deck — LAN Clients with access distribution bar | Recent SMS with 1-click OTP copy
+/// - Band 2: Interactive Live Dual-Series Traffic Graph (64%) + Data Usage & Full-Height Signal Vitals (36%)
+/// - Band 3: 50/50 Live Activity Deck — Recently Connected Devices (ascending by online duration) | 3-Slot Recent SMS
 ///
 /// Specialized 3GPP RF engineering tables live in `DesktopCellularView`; hardware/WAN controls live in `DesktopRouterNetworkView`.
 public struct DesktopOverviewView: View {
@@ -57,6 +57,31 @@ public struct DesktopOverviewView: View {
         self.onOpenSMS = onOpenSMS
     }
 
+    /// Returns up to `limit` connected devices sorted ascending by shortest online duration.
+    /// Devices without a valid non-negative `onlineSeconds` value are placed after devices with known durations.
+    public static func recentlyConnectedDevices(from devices: [ConnectedDevice], limit: Int = 5) -> [ConnectedDevice] {
+        guard limit > 0 else { return [] }
+        let sorted = devices.sorted { lhs, rhs in
+            let lValid = lhs.onlineSeconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+            let rValid = rhs.onlineSeconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+            switch (lValid, rValid) {
+            case let (l?, r?) where l != r:
+                return l < r
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            default:
+                let nameOrder = lhs.name.localizedStandardCompare(rhs.name)
+                if nameOrder != .orderedSame { return nameOrder == .orderedAscending }
+                let ipOrder = lhs.ip.localizedStandardCompare(rhs.ip)
+                if ipOrder != .orderedSame { return ipOrder == .orderedAscending }
+                return lhs.id < rhs.id
+            }
+        }
+        return Array(sorted.prefix(limit))
+    }
+
     private var data: PageData { model.data }
 
     public var body: some View {
@@ -74,8 +99,8 @@ public struct DesktopOverviewView: View {
                         OverviewTrafficHeroCard(model: model, chartHeight: 138, flexibleChart: false)
                             .frame(maxWidth: .infinity)
                         VStack(spacing: 10) {
-                            dataUsageCard
-                            signalQualityCard
+                            dataUsageCard(fillHeight: false)
+                            signalQualityCard(fillBody: true)
                         }
                         .frame(width: min(312, max(268, geo.size.width * 0.34)))
                     }
@@ -85,7 +110,7 @@ public struct DesktopOverviewView: View {
                     HStack(alignment: .top, spacing: 10) {
                         clientsActivityCard
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        recentSMSCard
+                        recentSMSCard(fillSlots: true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(maxHeight: .infinity)
@@ -103,8 +128,8 @@ public struct DesktopOverviewView: View {
                             VStack(spacing: 10) {
                                 OverviewTrafficHeroCard(model: model, chartHeight: 136, flexibleChart: false)
                                 HStack(alignment: .top, spacing: 10) {
-                                    dataUsageCard
-                                    signalQualityCard
+                                    dataUsageCard(fillHeight: true)
+                                    signalQualityCard(fillBody: false)
                                 }
                                 .fixedSize(horizontal: false, vertical: true)
                             }
@@ -113,8 +138,8 @@ public struct DesktopOverviewView: View {
                                 OverviewTrafficHeroCard(model: model, chartHeight: 136, flexibleChart: false)
                                     .frame(maxWidth: .infinity)
                                 VStack(spacing: 10) {
-                                    dataUsageCard
-                                    signalQualityCard
+                                    dataUsageCard(fillHeight: false)
+                                    signalQualityCard(fillBody: true)
                                 }
                                 .frame(width: min(312, max(268, geo.size.width * 0.34)))
                             }
@@ -124,13 +149,13 @@ public struct DesktopOverviewView: View {
                         if compact {
                             VStack(spacing: 10) {
                                 clientsActivityCard
-                                recentSMSCard
+                                recentSMSCard(fillSlots: false)
                             }
                         } else {
                             HStack(alignment: .top, spacing: 10) {
                                 clientsActivityCard
                                     .frame(maxWidth: .infinity)
-                                recentSMSCard
+                                recentSMSCard(fillSlots: true)
                                     .frame(maxWidth: .infinity)
                             }
                             .fixedSize(horizontal: false, vertical: true)
@@ -262,11 +287,11 @@ public struct DesktopOverviewView: View {
 
     // MARK: - Band 2 Right Column: Data Usage & Signal Quality
 
-    private var dataUsageCard: some View {
+    private func dataUsageCard(fillHeight: Bool) -> some View {
         let today = data.isLive ? MetricFormatter.bytes(data.snapshot?.todayBytes) : nil
         let month = data.isLive ? MetricFormatter.bytes(data.snapshot?.monthBytes) : nil
 
-        return LiquidCard(padding: 12, spacing: 8) {
+        return LiquidCard(padding: 12, spacing: 8, fillHeight: fillHeight) {
             Text(L10n.t("流量统计", "Data Usage"))
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(LiquidTokens.ink)
@@ -320,7 +345,7 @@ public struct DesktopOverviewView: View {
         }
     }
 
-    private var signalQualityCard: some View {
+    private func signalQualityCard(fillBody: Bool) -> some View {
         let rsrpNum = MetricFormatter.number(data.radio.rsrp)
         let rsrpQuality = SignalQuality.rsrp(rsrpNum)
         let rsrpText = FieldFormat.dbm(data.radio.rsrp)
@@ -328,7 +353,7 @@ public struct DesktopOverviewView: View {
         let sinrText = FieldFormat.db(data.radio.sinr)
         let rssiText = FieldFormat.dbm(data.radio.rssi)
 
-        return LiquidCard(padding: 12, spacing: 8, fillHeight: true) {
+        return LiquidCard(padding: 0, spacing: 0, fillHeight: true) {
             HStack(spacing: 6) {
                 Text(data.shouldShowCellularSummary
                      ? L10n.t("无线信号", "Signal Quality")
@@ -347,76 +372,101 @@ public struct DesktopOverviewView: View {
                     .buttonStyle(LiquidButtonStyle(.ghost, size: .xs, pill: true))
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            LiquidSeparator()
 
             if data.shouldShowCellularSummary {
-                Button(action: onOpenCellular) {
-                    VStack(alignment: .leading, spacing: 5.5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("RSRP")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(LiquidTokens.inkTertiary)
-                            Text(rsrpText ?? "—")
-                                .font(.system(size: 14, weight: .bold).monospacedDigit())
-                                .foregroundStyle(rsrpText == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
-                            Spacer(minLength: 4)
-                            Text(qualityLabel(level: rsrpQuality.level, hasValue: rsrpText != nil))
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(rsrpText == nil ? LiquidTokens.inkTertiary : rsrpQuality.tint)
+                VStack(spacing: 0) {
+                    Button(action: onOpenCellular) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("RSRP")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(LiquidTokens.inkTertiary)
+                                Text(rsrpText ?? "—")
+                                    .font(.system(size: 15, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(rsrpText == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
+                                Spacer(minLength: 4)
+                                Text(qualityLabel(level: rsrpQuality.level, hasValue: rsrpText != nil))
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(rsrpText == nil ? LiquidTokens.inkTertiary : rsrpQuality.tint)
+                            }
+                            RFGaugeMeter(
+                                fraction: rsrpText == nil ? 0 : SignalQuality.rsrpFraction(rsrpNum),
+                                tint: rsrpQuality.tint,
+                                height: 5.5
+                            )
                         }
-                        RFGaugeMeter(
-                            fraction: rsrpText == nil ? 0 : SignalQuality.rsrpFraction(rsrpNum),
-                            tint: rsrpQuality.tint,
-                            height: 4.5
-                        )
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, fillBody ? 6 : 9)
+                        .frame(maxWidth: .infinity, minHeight: 44, maxHeight: fillBody ? .infinity : nil, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                    .buttonStyle(.plain)
 
-                LiquidSeparator()
+                    LiquidSeparator()
 
-                HStack(spacing: 0) {
-                    compactVitalCell(label: "RSRQ", value: rsrqText ?? "—")
-                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 24)
-                    compactVitalCell(label: "SINR", value: sinrText ?? "—")
-                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 24)
-                    compactVitalCell(label: "RSSI", value: rssiText ?? "—")
+                    HStack(spacing: 0) {
+                        compactVitalCell(label: "RSRQ", value: rsrqText ?? "—", fillHeight: fillBody)
+                        Rectangle()
+                            .fill(LiquidTokens.border)
+                            .frame(width: 0.75, height: fillBody ? nil : 26)
+                            .padding(.vertical, fillBody ? 9 : 0)
+                        compactVitalCell(label: "SINR", value: sinrText ?? "—", fillHeight: fillBody)
+                        Rectangle()
+                            .fill(LiquidTokens.border)
+                            .frame(width: 0.75, height: fillBody ? nil : 26)
+                            .padding(.vertical, fillBody ? 9 : 0)
+                        compactVitalCell(label: "RSSI", value: rssiText ?? "—", fillHeight: fillBody)
+                    }
+                    .padding(.horizontal, 6)
+                    .frame(maxWidth: .infinity, minHeight: 44, maxHeight: fillBody ? .infinity : nil)
                 }
+                .frame(maxWidth: .infinity, maxHeight: fillBody ? .infinity : nil)
             } else {
                 HStack(spacing: 0) {
-                    compactVitalCell(label: L10n.t("当前模式", "Mode"), value: data.isLive ? data.uplink.title : "—")
-                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 24)
+                    compactVitalCell(label: L10n.t("当前模式", "Mode"), value: data.isLive ? data.uplink.title : "—", fillHeight: fillBody)
+                    Rectangle()
+                        .fill(LiquidTokens.border)
+                        .frame(width: 0.75, height: fillBody ? nil : 26)
+                        .padding(.vertical, fillBody ? 10 : 0)
                     compactVitalCell(
                         label: L10n.t("以太网口", "Ethernet"),
                         value: data.isLive
                             ? (data.ethernetConnected ? L10n.t("已接入", "Connected") : L10n.t("未接入", "Unplugged"))
-                            : "—"
+                            : "—",
+                        fillHeight: fillBody
                     )
                 }
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, minHeight: 54, maxHeight: fillBody ? .infinity : nil)
             }
         }
     }
 
-    private func compactVitalCell(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func compactVitalCell(label: String, value: String, fillHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2.5) {
             Text(label)
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(LiquidTokens.inkTertiary)
                 .lineLimit(1)
             Text(value)
-                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
                 .foregroundStyle(value == "—" ? LiquidTokens.inkTertiary : LiquidTokens.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, fillHeight ? 4 : 8)
+        .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .leading)
     }
 
-    // MARK: - Band 3 Left: LAN Clients with Access Distribution Bar
+    // MARK: - Band 3 Left: Recently Connected Devices (Ascending by Online Duration)
 
     private var clientsActivityCard: some View {
-        let topClients = data.isLive ? Array(model.devices.prefix(5)) : []
+        let topClients = data.isLive ? Self.recentlyConnectedDevices(from: model.devices, limit: 5) : []
         let count5G = data.isLive ? model.devices.filter { $0.access == .wifi5G }.count : 0
         let count24G = data.isLive ? model.devices.filter { $0.access == .wifi24G }.count : 0
         let countWired = data.isLive ? model.devices.filter { $0.access == .wired }.count : 0
@@ -424,7 +474,7 @@ public struct DesktopOverviewView: View {
 
         return LiquidCard(padding: 0, spacing: 0, fillHeight: true) {
             HStack(spacing: 6) {
-                Text(L10n.t("局域网终端", "LAN Clients"))
+                Text(L10n.t("最新上线设备", "Recently Connected"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(LiquidTokens.ink)
                 if data.isLive {
@@ -453,7 +503,7 @@ public struct DesktopOverviewView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(LiquidTokens.inkTertiary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 150)
+                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity)
             } else {
                 // Access distribution stacked capsule bar + legend
                 VStack(spacing: 6) {
@@ -493,8 +543,9 @@ public struct DesktopOverviewView: View {
                         $0.mac == device.mac?.replacingOccurrences(of: "-", with: ":").uppercased()
                     }
                     let style = DeviceRow.accessStyle(for: device.access)
+                    let onlineLabel = DeviceRow.onlineText(device.onlineSeconds)
                     Button(action: onOpenDevices) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 7) {
                             HStack(spacing: 5) {
                                 Text(device.name)
                                     .font(.system(size: 11.5, weight: .semibold))
@@ -507,20 +558,26 @@ public struct DesktopOverviewView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
 
+                            Text(onlineLabel ?? "—")
+                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .foregroundStyle(onlineLabel == nil ? LiquidTokens.inkTertiary : LiquidTokens.inkSecondary)
+                                .lineLimit(1)
+                                .frame(width: 46, alignment: .trailing)
+
                             Text(device.ip)
                                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                                 .foregroundStyle(LiquidTokens.inkSecondary)
                                 .lineLimit(1)
-                                .frame(width: 96, alignment: .trailing)
+                                .frame(width: 92, alignment: .trailing)
 
                             Text(DeviceRow.accessTitle(for: device.access))
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(style.foreground)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 7)
+                                .padding(.horizontal, 6.5)
                                 .padding(.vertical, 2)
-                                .frame(minWidth: 58)
+                                .frame(minWidth: 52)
                                 .background(style.iconBackground, in: Capsule())
                         }
                         .padding(.horizontal, 13)
@@ -543,9 +600,9 @@ public struct DesktopOverviewView: View {
         }
     }
 
-    // MARK: - Band 3 Right: Recent SMS & Quick OTP Copy
+    // MARK: - Band 3 Right: Recent SMS & Quick OTP Copy (3 Equal Vertical Slots)
 
-    private var recentSMSCard: some View {
+    private func recentSMSCard(fillSlots: Bool) -> some View {
         let recentThreads = data.isLive ? Array(model.threads.prefix(3)) : []
         let unreadCount = data.isLive ? model.threads.reduce(0) { $0 + $1.unreadCount } : 0
 
@@ -580,88 +637,105 @@ public struct DesktopOverviewView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(LiquidTokens.inkTertiary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 150)
+                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: fillSlots ? .infinity : nil)
             } else {
-                ForEach(recentThreads) { thread in
-                    let latest = thread.lastMessage
-                    let incomingBody = latest.flatMap { $0.isSent ? nil : $0.body }
-                    let otpCode = incomingBody.flatMap { OverviewOTPExtractor.extractCode(from: $0) }
-                    let hasUnread = thread.unreadCount > 0
-
-                    HStack(alignment: .top, spacing: 9) {
-                        Button {
-                            model.selectedThreadID = thread.id
-                            model.smsRoute = .thread
-                            model.markThreadRead(thread)
-                            onOpenSMS()
-                        } label: {
-                            HStack(alignment: .top, spacing: 9) {
-                                ZStack {
-                                    Circle()
-                                        .fill(hasUnread ? LiquidTokens.signalFill : LiquidTokens.well)
-                                        .frame(width: 28, height: 28)
-                                    Text(SMSFormatting.initial(of: thread.phone))
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(hasUnread ? LiquidTokens.signalInk : LiquidTokens.inkSecondary)
-                                }
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 5) {
-                                        if hasUnread {
-                                            Circle()
-                                                .fill(LiquidTokens.signal)
-                                                .frame(width: 5.5, height: 5.5)
-                                        }
-                                        Text(thread.phone)
-                                            .font(.system(size: 11.5, weight: .semibold))
-                                            .foregroundStyle(LiquidTokens.ink)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 4)
-                                        Text(SMSFormatting.shortTime(latest?.date))
-                                            .font(.system(size: 9.5, weight: .medium).monospacedDigit())
-                                            .foregroundStyle(LiquidTokens.inkTertiary)
-                                    }
-
-                                    Text(latest?.body ?? "")
-                                        .font(.system(size: 10.5))
-                                        .foregroundStyle(LiquidTokens.inkSecondary)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                let slotCount = fillSlots ? 3 : recentThreads.count
+                VStack(spacing: 0) {
+                    ForEach(0..<slotCount, id: \.self) { index in
+                        if index < recentThreads.count {
+                            recentSMSRow(for: recentThreads[index], fillHeight: fillSlots)
+                        } else {
+                            Color.clear
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .buttonStyle(.plain)
 
-                        if let otpCode {
-                            Button {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(otpCode, forType: .string)
-                                notices?.show(L10n.t("已复制验证码 \(otpCode)", "Copied code \(otpCode)"), tone: .success)
-                            } label: {
-                                HStack(spacing: 3.5) {
-                                    Image(systemName: "doc.on.doc")
-                                        .font(.system(size: 9, weight: .semibold))
-                                    Text(otpCode)
-                                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                }
+                        if index < slotCount - 1 {
+                            if index < recentThreads.count - 1 {
+                                LiquidSeparator(leadingInset: 48, trailingInset: 10)
+                            } else {
+                                Color.clear.frame(height: 0.75)
                             }
-                            .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
-                            .fixedSize()
-                            .help(L10n.t("一键复制验证码 \(otpCode)", "Copy verification code \(otpCode)"))
                         }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8.5)
-
-                    if thread.id != recentThreads.last?.id {
-                        LiquidSeparator(leadingInset: 48, trailingInset: 10)
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, maxHeight: fillSlots ? .infinity : nil)
             }
         }
+    }
+
+    private func recentSMSRow(for thread: SMSThread, fillHeight: Bool) -> some View {
+        let latest = thread.lastMessage
+        let incomingBody = latest.flatMap { $0.isSent ? nil : $0.body }
+        let otpCode = incomingBody.flatMap { OverviewOTPExtractor.extractCode(from: $0) }
+        let hasUnread = thread.unreadCount > 0
+
+        return HStack(alignment: .center, spacing: 9) {
+            Button {
+                model.selectedThreadID = thread.id
+                model.smsRoute = .thread
+                model.markThreadRead(thread)
+                onOpenSMS()
+            } label: {
+                HStack(alignment: .center, spacing: 9) {
+                    ZStack {
+                        Circle()
+                            .fill(hasUnread ? LiquidTokens.signalFill : LiquidTokens.well)
+                            .frame(width: 28, height: 28)
+                        Text(SMSFormatting.initial(of: thread.phone))
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(hasUnread ? LiquidTokens.signalInk : LiquidTokens.inkSecondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 3.5) {
+                        HStack(spacing: 5) {
+                            if hasUnread {
+                                Circle()
+                                    .fill(LiquidTokens.signal)
+                                    .frame(width: 5.5, height: 5.5)
+                            }
+                            Text(thread.phone)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(LiquidTokens.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(SMSFormatting.shortTime(latest?.date))
+                                .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                                .foregroundStyle(LiquidTokens.inkTertiary)
+                        }
+
+                        Text(latest?.body ?? "")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(LiquidTokens.inkSecondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: fillHeight ? .infinity : nil, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if let otpCode {
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(otpCode, forType: .string)
+                    notices?.show(L10n.t("已复制验证码 \(otpCode)", "Copied code \(otpCode)"), tone: .success)
+                } label: {
+                    HStack(spacing: 3.5) {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(otpCode)
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    }
+                }
+                .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
+                .fixedSize()
+                .help(L10n.t("一键复制验证码 \(otpCode)", "Copy verification code \(otpCode)"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, fillHeight ? 6 : 8.5)
+        .frame(maxWidth: .infinity, minHeight: fillHeight ? 54 : nil, maxHeight: fillHeight ? .infinity : nil, alignment: .leading)
     }
 
     // MARK: - Helpers
