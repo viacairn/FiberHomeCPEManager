@@ -2,7 +2,7 @@
 
 A native macOS desktop utility for FiberHome 5G CPE routers, built with Swift, SwiftUI, and AppKit in a high-density Liquid Glass interface. Monitor live 5G NR / LTE RF telemetry, real-time throughput, connected LAN clients, and SMS messages, and configure cellular locks, Wi-Fi, DDNS, port forwarding, and hardware controls directly over your local network.
 
-Current version **1.1** · Apple Silicon · macOS 14+ (native Liquid Glass on macOS 26+) · Apache-2.0
+Current version **1.2** · Apple Silicon · macOS 14+ (native Liquid Glass on macOS 26+) · Apache-2.0
 
 ## Interface Preview
 
@@ -14,17 +14,17 @@ Current version **1.1** · Apple Silicon · macOS 14+ (native Liquid Glass on ma
 | Messages | Settings & Themes |
 | <img src="docs/images/sms.png" width="460" alt="Two-pane SMS workspace"> | <img src="docs/images/settings.png" width="460" alt="Settings and About sheet with theme presets and manual color studio"> |
 
-## What Is Included in Version 1.1
+## What Is Included in Version 1.2
 
 | Workspace / Area | Capabilities |
 | --- | --- |
-| Home | Carrier & dual-WAN ribbon, live download/upload rate waveforms, daily & monthly traffic budget, system vitals, full RF telemetry matrix (RSRP, RSRQ, SINR, RSSI, TAC, NCI, PCI, NR-ARFCN, TX Power, CQI, QCI, AMBR, carrier aggregation), and live serving/neighbor cell & LAN client tables |
+| Home | Carrier & active uplink ribbon, interactive 90-second dual-color live download/upload waveform (3s cadence), daily & monthly traffic totals, full-height RSRP/RSRQ/SINR/RSSI signal vitals, recently connected LAN devices sorted ascending by online duration, and 3-slot recent SMS feed with one-click OTP copy |
 | Messages | Two-pane split SMS inbox, conversation search, compose & inline reply, automatic background sync, and mark-as-read on visible threads |
-| Cellular | Serving & neighbor cell scanner, mutually exclusive cell lock (up to 20 candidates) and 4G LTE / 5G NR band lock matrix, airplane mode, cellular data toggle, and external 5G NR antenna selector |
-| Devices | Live LAN client inventory, search and access-type filters (All / 2.4 GHz / 5 GHz / Ethernet), device inspector, custom device icons, inline static DHCP IP assignment/removal, and one-click IP/MAC copy |
+| Cellular | Single-screen flat RF overview with 6×2 3GPP engineering matrix, serving & neighbor cell scanner, merged Cell Lock mode selector (up to 20 candidates), 4G LTE / 5G NR band lock matrix, airplane mode, cellular data toggle, and external 5G NR antenna selector |
+| Devices | Clean single-line LAN client inventory, search and access-type filters (All / 2.4 GHz / 5 GHz / Ethernet), right-hand device details inspector, inline static DHCP IP assignment/removal, and one-click IP/MAC copy |
 | Device Management | Uplink mode switching (Cellular / Ethernet / Dual-WAN Aggregation), Wi-Fi SSID toggle & inline rename, hardware LED toggle, active cooling fan mode, scheduled & immediate reboot with automatic reconnect, DDNS rules, and port forwarding rules |
-| Appearance & Themes | Dedicated three-level Settings & About sheet with 4 built-in theme presets (Sky Glass, Mist Blue, Warm Oat, Quiet Quartz) plus a Manual Color Studio exposing all 14 Light and 14 Dark UI color tokens, and instant Chinese / English language switching |
-| Desktop Architecture | Pure macOS desktop application with a flat full-height split sidebar, keyboard shortcuts (`⌘1`–`⌘5`, `⌘,`, `⌘R`, `⌘⌃S`), and native Roman/Western-only password entry |
+| Appearance & Themes | Fixed-size three-tab Settings & About sheet with 4 unified theme presets (Sky Glass, Mist Blue, Warm Oat, Quiet Quartz) plus a Manual Color Studio exposing all 14 Light and 14 Dark UI color tokens, and instant Chinese / English language switching |
+| Desktop Architecture | Pure macOS desktop application with a collapsible split sidebar featuring top-left navigation, grouped firmware/lock, temperature/uptime, and dual-WAN telemetry cards, standalone model card, keyboard shortcuts (`⌘1`–`⌘5`, `⌘,`, `⌘R`, `⌘⌃S`), and native Roman/Western-only password entry |
 
 Telemetry refreshes every 3 seconds and automatically renews router sessions in the background. When the router goes offline or reboots, volatile data is cleared safely; unknown metrics render as `—` while confirmed zero throughput renders as `0`.
 

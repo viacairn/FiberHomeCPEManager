@@ -2327,7 +2327,7 @@ public struct DesktopSettingsSheet: View {
     }
 
     private var aboutHeroCard: some View {
-        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1"
+        let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.2"
         return LiquidCard(padding: 14, spacing: 0) {
             HStack(spacing: 13) {
                 AppBrandLogo(size: 46)

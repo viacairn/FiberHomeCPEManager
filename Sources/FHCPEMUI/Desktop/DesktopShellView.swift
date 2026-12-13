@@ -119,21 +119,19 @@ public struct DesktopShellView: View {
         if model.route == .connect {
             desktopConnectStage
         } else {
-            VStack(spacing: 0) {
-                unifiedTopBar
+            HStack(spacing: 0) {
+                if model.sidebarVisible {
+                    flatSidebar
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                    Rectangle()
+                        .fill(LiquidTokens.border)
+                        .frame(width: 0.75)
+                        .frame(maxHeight: .infinity)
+                        .transition(.opacity)
+                }
 
-                HStack(spacing: 0) {
-                    if model.sidebarVisible {
-                        flatSidebar
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                        Rectangle()
-                            .fill(LiquidTokens.border)
-                            .frame(width: 0.75)
-                            .padding(.bottom, 12)
-                            .frame(maxHeight: .infinity)
-                            .transition(.opacity)
-                    }
-
+                VStack(spacing: 0) {
+                    unifiedTopBar
                     workspaceCanvas
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -162,6 +160,16 @@ public struct DesktopShellView: View {
 
     private var flatSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Aligned 50pt top header band: 12pt top inset + 28pt capsule + 10pt gap below
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                sidebarToggleButton
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 10)
+            .padding(.horizontal, 12)
+            .frame(height: 50)
+
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
                     SidebarNavGroup(
@@ -223,11 +231,10 @@ public struct DesktopShellView: View {
 
     private var unifiedTopBar: some View {
         HStack(spacing: 10) {
-            // Clear native macOS traffic lights (close / minimize / zoom) so the toggle and page title
-            // sit cleanly in the top-left titlebar without jumping when the sidebar collapses.
-            Color.clear.frame(width: 64, height: 1)
-
-            sidebarToggleButton
+            if !model.sidebarVisible {
+                Spacer().frame(width: 70) // Clear native traffic lights when sidebar is hidden
+                sidebarToggleButton
+            }
 
             HStack(spacing: 8) {
                 Text(model.desktopSection.title)
@@ -238,7 +245,7 @@ public struct DesktopShellView: View {
                     LiquidBadge(L10n.t("重启中…", "Rebooting…"), tone: .ochre, compact: true)
                 }
             }
-            .padding(.leading, 2)
+            .padding(.leading, model.sidebarVisible ? 8 : 2)
 
             Spacer(minLength: 8)
 
