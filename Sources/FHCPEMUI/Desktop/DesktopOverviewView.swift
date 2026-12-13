@@ -108,7 +108,7 @@ public struct DesktopOverviewView: View {
 
                     // Band 3: Live Activity Deck — fills remaining height down to exact 12pt bottom edge
                     HStack(alignment: .top, spacing: 10) {
-                        clientsActivityCard
+                        clientsActivityCard(fillSlots: true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         recentSMSCard(fillSlots: true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -148,12 +148,12 @@ public struct DesktopOverviewView: View {
 
                         if compact {
                             VStack(spacing: 10) {
-                                clientsActivityCard
+                                clientsActivityCard(fillSlots: false)
                                 recentSMSCard(fillSlots: false)
                             }
                         } else {
                             HStack(alignment: .top, spacing: 10) {
-                                clientsActivityCard
+                                clientsActivityCard(fillSlots: true)
                                     .frame(maxWidth: .infinity)
                                 recentSMSCard(fillSlots: true)
                                     .frame(maxWidth: .infinity)
@@ -465,7 +465,7 @@ public struct DesktopOverviewView: View {
 
     // MARK: - Band 3 Left: Recently Connected Devices (Ascending by Online Duration)
 
-    private var clientsActivityCard: some View {
+    private func clientsActivityCard(fillSlots: Bool) -> some View {
         let topClients = data.isLive ? Self.recentlyConnectedDevices(from: model.devices, limit: 5) : []
         let count5G = data.isLive ? model.devices.filter { $0.access == .wifi5G }.count : 0
         let count24G = data.isLive ? model.devices.filter { $0.access == .wifi24G }.count : 0
@@ -503,7 +503,7 @@ public struct DesktopOverviewView: View {
                         .font(.system(size: 11.5))
                         .foregroundStyle(LiquidTokens.inkTertiary)
                 }
-                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 150, maxHeight: fillSlots ? .infinity : nil)
             } else {
                 // Access distribution stacked capsule bar + legend
                 VStack(spacing: 6) {
@@ -537,58 +537,72 @@ public struct DesktopOverviewView: View {
                 .padding(.horizontal, 13)
                 .padding(.vertical, 8)
 
-                ForEach(topClients) { device in
-                    LiquidSeparator()
-                    let isPinned = model.reservations.contains {
-                        $0.mac == device.mac?.replacingOccurrences(of: "-", with: ":").uppercased()
-                    }
-                    let style = DeviceRow.accessStyle(for: device.access)
-                    let onlineLabel = DeviceRow.onlineText(device.onlineSeconds)
-                    Button(action: onOpenDevices) {
-                        HStack(spacing: 7) {
-                            HStack(spacing: 5) {
-                                Text(device.name)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(LiquidTokens.ink)
-                                    .lineLimit(1)
-                                    .layoutPriority(1)
-                                if isPinned {
-                                    LiquidBadge(L10n.t("固定", "Static"), tone: .signal, compact: true)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Text(onlineLabel ?? "—")
-                                .font(.system(size: 10, weight: .medium).monospacedDigit())
-                                .foregroundStyle(onlineLabel == nil ? LiquidTokens.inkTertiary : LiquidTokens.inkSecondary)
-                                .lineLimit(1)
-                                .frame(width: 46, alignment: .trailing)
-
-                            Text(device.ip)
-                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(LiquidTokens.inkSecondary)
-                                .lineLimit(1)
-                                .frame(width: 92, alignment: .trailing)
-
-                            Text(DeviceRow.accessTitle(for: device.access))
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(style.foreground)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 6.5)
-                                .padding(.vertical, 2)
-                                .frame(minWidth: 52)
-                                .background(style.iconBackground, in: Capsule())
+                let slotCount = fillSlots ? max(3, topClients.count) : topClients.count
+                VStack(spacing: 0) {
+                    ForEach(0..<slotCount, id: \.self) { index in
+                        if index < topClients.count {
+                            LiquidSeparator()
+                            recentClientRow(for: topClients[index], fillHeight: fillSlots)
+                        } else {
+                            Color.clear.frame(height: 0.75)
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 6.5)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, maxHeight: fillSlots ? .infinity : nil)
             }
         }
+    }
+
+    private func recentClientRow(for device: ConnectedDevice, fillHeight: Bool) -> some View {
+        let isPinned = model.reservations.contains {
+            $0.mac == device.mac?.replacingOccurrences(of: "-", with: ":").uppercased()
+        }
+        let style = DeviceRow.accessStyle(for: device.access)
+        let onlineLabel = DeviceRow.onlineText(device.onlineSeconds)
+
+        return Button(action: onOpenDevices) {
+            HStack(spacing: 7) {
+                HStack(spacing: 5) {
+                    Text(device.name)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(LiquidTokens.ink)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if isPinned {
+                        LiquidBadge(L10n.t("固定", "Static"), tone: .signal, compact: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(onlineLabel ?? "—")
+                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .foregroundStyle(onlineLabel == nil ? LiquidTokens.inkTertiary : LiquidTokens.inkSecondary)
+                    .lineLimit(1)
+                    .frame(width: 46, alignment: .trailing)
+
+                Text(device.ip)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(LiquidTokens.inkSecondary)
+                    .lineLimit(1)
+                    .frame(width: 92, alignment: .trailing)
+
+                Text(DeviceRow.accessTitle(for: device.access))
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(style.foreground)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .frame(minWidth: 52)
+                    .background(style.iconBackground, in: Capsule())
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, fillHeight ? 4 : 7)
+            .frame(maxWidth: .infinity, minHeight: fillHeight ? 28 : nil, maxHeight: fillHeight ? .infinity : nil, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func distributionLegend(color: Color, label: String, count: Int) -> some View {
