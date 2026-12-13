@@ -71,7 +71,7 @@ public struct DesktopOverviewView: View {
 
                     // Band 2: Interactive 90s Live Traffic Graph + Data Usage & Signal Quality
                     HStack(alignment: .top, spacing: 10) {
-                        OverviewTrafficHeroCard(model: model, chartHeight: 144, flexibleChart: false)
+                        OverviewTrafficHeroCard(model: model, chartHeight: 138, flexibleChart: false)
                             .frame(maxWidth: .infinity)
                         VStack(spacing: 10) {
                             dataUsageCard
@@ -90,7 +90,7 @@ public struct DesktopOverviewView: View {
                     }
                     .frame(maxHeight: .infinity)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 12)
                 .padding(.top, 0)
                 .padding(.bottom, 12)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -136,7 +136,7 @@ public struct DesktopOverviewView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .padding(.top, 0)
                     .padding(.bottom, 12)
                 }

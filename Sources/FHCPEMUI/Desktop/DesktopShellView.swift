@@ -58,8 +58,8 @@ public struct DesktopShellView: View {
         .overlay(alignment: .topTrailing) {
             AppNoticeStack(center: model.notices)
                 .frame(maxWidth: 360)
-                .padding(.top, 50)
-                .padding(.trailing, 18)
+                .padding(.top, 52)
+                .padding(.trailing, 12)
         }
         .environment(\.appNotices, model.notices)
         .environment(\.fhcpemLanguage, activeLanguage)
@@ -160,13 +160,15 @@ public struct DesktopShellView: View {
 
     private var flatSidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Aligned 44pt top header band: macOS traffic lights on the left, sidebar toggle on the right
+            // Aligned 50pt top header band: 12pt top inset + 28pt capsule + 10pt gap below
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 sidebarToggleButton
             }
+            .padding(.top, 12)
+            .padding(.bottom, 10)
             .padding(.horizontal, 12)
-            .frame(height: 44)
+            .frame(height: 50)
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -244,11 +246,13 @@ public struct DesktopShellView: View {
 
             Spacer(minLength: 8)
 
-            // Floating Liquid Glass action cluster (unified GlassEffectContainer on macOS 26+)
+            // Floating Liquid Glass action cluster: exact 12pt top & 12pt right inset (concentric with macOS window corner)
             toolbarGlassCluster
         }
-        .padding(.horizontal, 16)
-        .frame(height: 44)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .padding(.horizontal, 12)
+        .frame(height: 50)
     }
 
     @ViewBuilder private var toolbarGlassCluster: some View {
@@ -321,8 +325,8 @@ public struct DesktopShellView: View {
                     Spacer()
                     LanguageSwitcher(compact: true)
                         .frame(width: 174)
-                        .padding(.top, 14)
-                        .padding(.trailing, 18)
+                        .padding(.top, 12)
+                        .padding(.trailing, 12)
                 }
                 Spacer()
             }
@@ -515,6 +519,32 @@ private struct SidebarDeviceStatusCard: View {
             : "—")
 
         VStack(alignment: .leading, spacing: 5.5) {
+            VStack(spacing: 4.5) {
+                row(L10n.t("固件", "Firmware"),
+                    data.isLive ? (data.snapshot?.firmware ?? "—") : "—",
+                    mono: true, muted: !data.isLive)
+                LiquidSeparator()
+                row(L10n.t("选网", "Lock"),
+                    data.isLive ? lockTitle : "—",
+                    mono: false, muted: !data.isLive)
+                LiquidSeparator()
+                row(L10n.t("温度", "Temp"),
+                    data.isLive ? (data.snapshot?.temperature.map { "\($0) °C" } ?? "—") : "—",
+                    mono: true, muted: !data.isLive || data.snapshot?.temperature == nil)
+                LiquidSeparator()
+                row(L10n.t("运行", "Uptime"),
+                    data.uptimeText ?? "—",
+                    mono: false, muted: data.uptimeText == nil)
+                LiquidSeparator()
+                row(L10n.t("蜂窝上行", "Cell WAN"), cellularWANText,
+                    mono: data.wanAddress != nil, muted: data.wanAddress == nil, selectable: data.wanAddress != nil)
+                LiquidSeparator()
+                row(L10n.t("以太网上行", "Eth WAN"), ethernetWANText,
+                    mono: data.ethernetAddress != nil, muted: data.ethernetAddress == nil, selectable: data.ethernetAddress != nil)
+            }
+
+            LiquidSeparator()
+
             VStack(alignment: .leading, spacing: 3.5) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(data.isLive ? data.model : "FiberHome CPE")
@@ -548,32 +578,6 @@ private struct SidebarDeviceStatusCard: View {
                             .fixedSize()
                     }
                 }
-            }
-
-            LiquidSeparator()
-
-            VStack(spacing: 4.5) {
-                row(L10n.t("蜂窝 WAN", "Cell WAN"), cellularWANText,
-                    mono: data.wanAddress != nil, muted: data.wanAddress == nil, selectable: data.wanAddress != nil)
-                LiquidSeparator()
-                row(L10n.t("以太网 WAN", "Eth WAN"), ethernetWANText,
-                    mono: data.ethernetAddress != nil, muted: data.ethernetAddress == nil, selectable: data.ethernetAddress != nil)
-                LiquidSeparator()
-                row(L10n.t("固件", "Firmware"),
-                    data.isLive ? (data.snapshot?.firmware ?? "—") : "—",
-                    mono: true, muted: !data.isLive)
-                LiquidSeparator()
-                row(L10n.t("选网", "Lock"),
-                    data.isLive ? lockTitle : "—",
-                    mono: false, muted: !data.isLive)
-                LiquidSeparator()
-                row(L10n.t("温度", "Temp"),
-                    data.isLive ? (data.snapshot?.temperature.map { "\($0) °C" } ?? "—") : "—",
-                    mono: true, muted: !data.isLive || data.snapshot?.temperature == nil)
-                LiquidSeparator()
-                row(L10n.t("运行", "Uptime"),
-                    data.uptimeText ?? "—",
-                    mono: false, muted: data.uptimeText == nil)
             }
         }
         .padding(.horizontal, 10)
@@ -638,7 +642,7 @@ private struct ToolbarThroughputPill: View {
             }
             .fixedSize()
             .padding(.horizontal, 10)
-            .frame(height: 29)
+            .frame(height: 28)
             .liquidGlass(in: Capsule(style: .circular), fallbackFill: LiquidTokens.glassCapsule, shadowRadius: 5)
         }
     }

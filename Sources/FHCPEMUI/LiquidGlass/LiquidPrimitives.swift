@@ -297,9 +297,9 @@ public struct LiquidButtonStyle: ButtonStyle {
         private var height: CGFloat {
             switch size {
             case .md: 33
-            case .sm: 27
+            case .sm: 28
             case .xs: 23
-            case .icon: 29
+            case .icon: 28
             case .iconSm: 25
             }
         }

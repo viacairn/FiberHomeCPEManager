@@ -85,7 +85,7 @@ public struct DesktopCellularView: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 12)
                 .padding(.top, 0)
                 .padding(.bottom, 12)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -137,7 +137,7 @@ public struct DesktopCellularView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .padding(.top, 0)
                     .padding(.bottom, 12)
                 }
@@ -870,7 +870,7 @@ public struct DesktopDevicesView: View {
         GeometryReader { geo in
             let showInspector = inspectorVisible && model.data.isLive
             let inspectorWidth: CGFloat = geo.size.width < 760 ? 236 : 272
-            let tableWidth = geo.size.width - 32 - (showInspector ? inspectorWidth + 12 : 0)
+            let tableWidth = geo.size.width - 24 - (showInspector ? inspectorWidth + 12 : 0)
             let compactTable = tableWidth < 460
 
             VStack(spacing: 10) {
@@ -910,7 +910,7 @@ public struct DesktopDevicesView: View {
                         .accessibilityLabel(inspectorVisible ? L10n.t("隐藏设备详情", "Hide Details") : L10n.t("显示设备详情", "Show Details"))
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 12)
 
                 // Master Single-Line List + Right Device Details Panel
                 if !model.data.isLive {
@@ -985,7 +985,7 @@ public struct DesktopDevicesView: View {
                                 .frame(maxHeight: .infinity)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                 }
             }
@@ -1336,7 +1336,7 @@ public struct DesktopRouterNetworkView: View {
                             }
                             .frame(maxHeight: .infinity)
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 12)
                         .padding(.top, 0)
                         .padding(.bottom, 12)
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -1371,7 +1371,7 @@ public struct DesktopRouterNetworkView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 12)
                             .padding(.top, 0)
                             .padding(.bottom, 12)
                         }
@@ -2054,7 +2054,7 @@ public struct DesktopSMSView: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 12)
                     .padding(.bottom, 12)
                 }
             }
