@@ -70,6 +70,69 @@ struct CoreModelFixTests {
         #expect(cells.first?.band == "n41")
         #expect(cells.last?.band == "B28")
     }
+
+    @Test func bandLabelRejectsFirmwarePlaceholdersAndInvalidPrefixes() {
+        for placeholder in ["", "0", "-", "—", "NULL", "null", "NONE", "N/A", "UNKNOWN", "BAD"] {
+            #expect(LG6851Adapter.bandLabel(placeholder, isNR: true) == nil)
+            #expect(LG6851Adapter.bandLabel(placeholder, isNR: false) == nil)
+            #expect(LG6851Adapter.bandLabel(placeholder) == nil)
+        }
+    }
+
+    @Test func parseCellsPreservesAlignmentAcrossEmptySlotsAndSupports4GServingCell() {
+        let aligned = LG6851ExtendedAdapter.parseCells(
+            servingBand: "78",
+            servingPci: "101",
+            servingRsrp: "-83",
+            servingSinr: "7",
+            servingArfcn: "634464",
+            lteBand: nil,
+            pcis: "101,102,103",
+            bands: "N78,N78,N78",
+            rsrps: "-83,-89,-97",
+            sinrs: "7,,-8",
+            arfcns: "634464,634464,634464"
+        )
+        #expect(aligned.count == 3)
+        #expect(aligned[0].sinr == "7")
+        #expect(aligned[1].sinr == nil)
+        #expect(aligned[2].sinr == "-8")
+
+        let lteOnly = LG6851ExtendedAdapter.parseCells(
+            servingBand: "NULL",
+            servingPci: "0",
+            servingRsrp: nil,
+            servingSinr: nil,
+            servingArfcn: "1850",
+            lteBand: "3",
+            pcis: nil, bands: nil, rsrps: nil, sinrs: nil, arfcns: nil,
+            ltePci: "312",
+            lteRsrp: "-91",
+            lteSinr: "14"
+        )
+        #expect(lteOnly.count == 1)
+        #expect(lteOnly[0].tech == .lte)
+        #expect(lteOnly[0].band == "B3")
+        #expect(lteOnly[0].pci == "312")
+        #expect(lteOnly[0].rsrp == "-91")
+        #expect(lteOnly[0].sinr == "14")
+        #expect(lteOnly[0].state == .serving)
+    }
+
+    @Test func deviceAddressDraftTextRoundTripsHTTPSPortsAndIPv6() throws {
+        for raw in [
+            "https://192.168.8.1",
+            "https://router.local:8443",
+            "http://192.168.8.1:443",
+            "http://[fd00::1]:8080",
+            "https://[fd00::1]",
+            "192.168.8.1"
+        ] {
+            let parsed = try DeviceAddress(raw)
+            let reparsed = try DeviceAddress(parsed.draftText)
+            #expect(reparsed == parsed)
+        }
+    }
 }
 
 // MARK: - Adapter Error Propagation & Capabilities

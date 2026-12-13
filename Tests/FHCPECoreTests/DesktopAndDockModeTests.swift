@@ -230,6 +230,71 @@ import Foundation
         #expect(OverviewOTPExtractor.extractCode(from: "8521 is your one-time code for Demo App.") == "8521")
         #expect(OverviewOTPExtractor.extractCode(from: "2026/10/09 套餐剩余 42 GB，详情请致电 10010。") == nil)
         #expect(OverviewOTPExtractor.extractCode(from: "Your device firmware RP0112 update completed.") == nil)
+        #expect(OverviewOTPExtractor.extractCode(from: "Your shipping order #482910 arrived.") == nil)
+        #expect(OverviewOTPExtractor.extractCode(from: "Barcode 739104 scanned at warehouse.") == nil)
+        #expect(OverviewOTPExtractor.extractCode(from: "Ping 8521 ms on backup link.") == nil)
+    }
+
+    @Test func deviceTableSortMaintainsStrictWeakOrderingAndPlacesNilOnlineLast() {
+        let devices = [
+            ConnectedDevice(id: "d1", name: "Beta", ip: "192.168.8.10", access: .wifi5G, onlineSeconds: nil),
+            ConnectedDevice(id: "d2", name: "Alpha", ip: "192.168.8.10", access: .wifi5G, onlineSeconds: 300),
+            ConnectedDevice(id: "d3", name: "Gamma", ip: "192.168.8.11", access: .wifi5G, onlineSeconds: 300),
+            ConnectedDevice(id: "d4", name: "Delta", ip: "192.168.8.12", access: .wired, onlineSeconds: 900),
+            ConnectedDevice(id: "d5", name: "Epsilon", ip: "192.168.8.13", access: .wifi24G, onlineSeconds: nil)
+        ]
+
+        let onlineDesc = DesktopDevicesView.sortDevices(devices, by: .online, ascending: false)
+        #expect(onlineDesc.map(\.id) == ["d4", "d2", "d3", "d1", "d5"])
+
+        let onlineAsc = DesktopDevicesView.sortDevices(devices, by: .online, ascending: true)
+        #expect(onlineAsc.map(\.id) == ["d2", "d3", "d4", "d1", "d5"])
+
+        let linkDesc = DesktopDevicesView.sortDevices(devices, by: .link, ascending: false)
+        #expect(linkDesc.count == devices.count)
+        let linkDescRepeat = DesktopDevicesView.sortDevices(linkDesc, by: .link, ascending: false)
+        #expect(linkDescRepeat == linkDesc)
+
+        let ipDesc = DesktopDevicesView.sortDevices(devices, by: .ip, ascending: false)
+        #expect(ipDesc.count == devices.count)
+        #expect(DesktopDevicesView.sortDevices(ipDesc, by: .ip, ascending: false) == ipDesc)
+    }
+
+    @Test func stackedBarWidthsNeverExceedTotalWidthWithSkewedCounts() {
+        let totalWidth: CGFloat = 340
+        let widths = DesktopOverviewView.stackedBarWidths(counts: [1, 1, 100], totalWidth: totalWidth, minSegmentWidth: 8)
+        #expect(widths.count == 3)
+        #expect(widths.allSatisfy { $0 >= 8 })
+        #expect(abs(widths.reduce(0, +) - totalWidth) < 0.01)
+
+        let narrow = DesktopOverviewView.stackedBarWidths(counts: [1, 1, 1], totalWidth: 18, minSegmentWidth: 8)
+        #expect(abs(narrow.reduce(0, +) - 18) < 0.01)
+    }
+
+    @Test func shellModelActiveThreadFallsBackAndResetClearsStatusMessage() {
+        let model = ShellModel(route: .main)
+        model.statusMessage = "Rebooting…"
+        model.threads = [
+            SMSThread(phone: "10010", messages: [
+                SMSMessage(id: "m1", sender: "10010", body: "Hello", date: "2026/12/13 10:00:00", isRead: false, isSent: false)
+            ])
+        ]
+        model.selectedThreadID = "deleted-thread"
+        #expect(model.activeThreadID == "10010")
+        model.replyBody = "draft text"
+        #expect(model.selectedThreadID == "10010")
+        #expect(model.replyBody == "draft text")
+
+        model.resetSession()
+        #expect(model.statusMessage == nil)
+        #expect(model.activeThreadID == nil)
+    }
+
+    @Test func connectPageCleanAddressPreservesHTTPSAndStripsPaths() {
+        #expect(ConnectPage.cleanAddress("https://192.168.8.1/login.html") == "https://192.168.8.1")
+        #expect(ConnectPage.cleanAddress("https://router.local:8443/index") == "https://router.local:8443")
+        #expect(ConnectPage.cleanAddress("http://192.168.8.1/login.html") == "192.168.8.1")
+        #expect(ConnectPage.cleanAddress("  192.168.8.1:8080/foo  ") == "192.168.8.1:8080")
     }
 
     @Test func settingsSheetKeepsIdenticalFixedDimensionsAcrossAllTabs() {

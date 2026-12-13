@@ -154,15 +154,27 @@ public enum ShellRoute: Equatable, Sendable {
     public var detectGateway: () -> Void = {}
     private var replies: [String: String] = [:]
     public var failedSMS: (phone: String, body: String)?
+    /// Validated conversation identifier matching `DesktopSMSView.activeThread` so
+    /// inline reply drafts and mark-as-read never drift onto a deleted thread ID.
+    public var activeThreadID: String? {
+        if let id = selectedThreadID {
+            if threads.isEmpty || threads.contains(where: { $0.id == id }) {
+                return id
+            }
+        }
+        return threads.first?.id
+    }
+
     /// Per-thread inline reply text (kept independent from `draftBody` and other threads).
     public var replyBody: String {
-        get { replies[selectedThreadID ?? threads.first?.id ?? ""] ?? "" }
+        get { replies[activeThreadID ?? ""] ?? "" }
         set {
-            if selectedThreadID == nil, let first = threads.first?.id {
-                selectedThreadID = first
+            if let active = activeThreadID {
+                if selectedThreadID != active { selectedThreadID = active }
+                replies[active] = newValue.isEmpty ? nil : newValue
+            } else {
+                replies[""] = newValue.isEmpty ? nil : newValue
             }
-            let recipient = selectedThreadID ?? ""
-            replies[recipient] = newValue.isEmpty ? nil : newValue
         }
     }
     public var toggleSSID: (WiFiNetwork, Bool) -> Void = { _, _ in }
@@ -199,9 +211,14 @@ public enum ShellRoute: Equatable, Sendable {
         self.draftAddress = address; self.draftUsername = username; self.draftPassword = password
     }
 
-    public func recordThroughput(downloadBps: Double?, uploadBps: Double?) {
+    public func recordThroughput(downloadBps: Double?, uploadBps: Double?, replaceLatest: Bool = false) {
         guard let dl = downloadBps, let ul = uploadBps, dl.isFinite, ul.isFinite else { return }
-        throughputHistory.append(ThroughputSample(downloadBps: dl, uploadBps: ul))
+        let sample = ThroughputSample(downloadBps: dl, uploadBps: ul)
+        if replaceLatest, !throughputHistory.isEmpty {
+            throughputHistory[throughputHistory.count - 1] = sample
+            return
+        }
+        throughputHistory.append(sample)
         if throughputHistory.count > Self.maxThroughputSamples {
             throughputHistory.removeFirst(throughputHistory.count - Self.maxThroughputSamples)
         }
@@ -211,6 +228,7 @@ public enum ShellRoute: Equatable, Sendable {
     public func resetSession() {
         advancedTask?.cancel(); advancedTask = nil
         data = PageData(snapshot: nil)
+        statusMessage = nil
         throughputHistory = []
         devices = []; cells = []; settings = nil; radioLocks = nil; lockMode = .unknown
         threads = []; selectedThreadID = nil; smsRoute = .threads; smsLastSync = nil

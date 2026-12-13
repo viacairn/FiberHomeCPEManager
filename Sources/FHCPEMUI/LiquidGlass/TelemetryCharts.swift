@@ -241,6 +241,7 @@ public struct DualThroughputChart: View {
     public var maxSamples: Int = 31
     public var windowSeconds: Int = 90
     @Binding public var hoveredIndex: Int?
+    @Environment(\.fhcpemLanguage) private var language
 
     public init(
         samples: [ThroughputSample],
@@ -275,6 +276,7 @@ public struct DualThroughputChart: View {
     }
 
     public var body: some View {
+        let _ = language
         let visible = visibleSamples
         let ceiling = peakBps
         let midLabel = formatAxisRate(ceiling * 0.5)

@@ -46,11 +46,23 @@ public enum SMSThreadMerge {
         return result
     }
 
-    /// Maps empty strings and undated `"—"` placeholders to `""` so they always sort earlier
-    /// than real timestamps.
-    static func sortableDateKey(_ date: String) -> String {
+    /// Maps empty strings and undated `"—"` placeholders to `""`, and zero-pads parsed
+    /// firmware timestamps (`YYYY/MM/DD HH:MM:SS`) so chronological sorting matches `parseDate`.
+    public static func sortableDateKey(_ date: String) -> String {
         let trimmed = date.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (trimmed.isEmpty || trimmed == "—") ? "" : trimmed.replacingOccurrences(of: "-", with: "/")
+        guard !trimmed.isEmpty, trimmed != "—" else { return "" }
+        let normalized = trimmed.replacingOccurrences(of: "-", with: "/")
+        let parts = normalized.split(whereSeparator: { $0 == "/" || $0 == " " || $0 == ":" })
+        if parts.count == 6,
+           let year = Int(parts[0]),
+           let month = Int(parts[1]),
+           let day = Int(parts[2]),
+           let hour = Int(parts[3]),
+           let minute = Int(parts[4]),
+           let second = Int(parts[5]) {
+            return String(format: "%04d/%02d/%02d %02d:%02d:%02d", year, month, day, hour, minute, second)
+        }
+        return normalized
     }
 
     /// Updates only the received messages included in one mark-read write. The same

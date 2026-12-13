@@ -467,8 +467,9 @@ public enum SignalQuality {
     public static func rsrq(_ value: Double?) -> (level: Int, tint: Color) {
         guard let value else { return (0, LiquidTokens.inkTertiary) }
         if value >= -10 { return (5, LiquidTokens.jadeInk) }
-        if value >= -15 { return (4, LiquidTokens.ochreInk) }
-        if value >= -20 { return (2, LiquidTokens.vermilionInk) }
+        if value >= -13 { return (4, LiquidTokens.signalInk) }
+        if value >= -16 { return (3, LiquidTokens.ochreInk) }
+        if value >= -20 { return (2, LiquidTokens.ochreInk) }
         return (1, LiquidTokens.vermilionInk)
     }
 

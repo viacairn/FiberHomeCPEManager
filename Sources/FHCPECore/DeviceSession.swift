@@ -26,6 +26,7 @@ public actor DeviceSession {
         self.transport = transport; adapter = LG6851Adapter(rpc: transport)
     }
     public func connect(username: String, password: String) async throws -> SessionReading {
+        await transport.resetNegotiation()
         _ = try await adapter.identify()
         try await adapter.login(username: username, password: password)
         lastHeartbeatAt = nil

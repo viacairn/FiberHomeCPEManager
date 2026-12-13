@@ -28,7 +28,7 @@ struct FiberHomeCPEManagerApp {
 /// Owns the formal Desktop macOS window (`DesktopShellView`), native macOS menu bar,
 /// keyboard shortcuts, and lifecycle for FiberHome CPE Manager.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private var desktopWindow: NSWindow?
     private var store: AppStore?
     private var keyMonitor: Any?
@@ -106,6 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let store else { return }
 
         if let existing = desktopWindow {
+            if existing.isMiniaturized {
+                existing.deminiaturize(nil)
+            }
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             store.setDesktopWindowVisible(true)
@@ -133,6 +136,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         if (notification.object as? NSWindow) === desktopWindow {
             store?.setDesktopWindowVisible(false)
+        }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        if (notification.object as? NSWindow) === desktopWindow {
+            store?.setDesktopWindowVisible(false)
+        }
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        if (notification.object as? NSWindow) === desktopWindow {
+            store?.setDesktopWindowVisible(true)
+        }
+    }
+
+    func applicationDidHide(_ notification: Notification) {
+        store?.setDesktopWindowVisible(false)
+    }
+
+    func applicationDidUnhide(_ notification: Notification) {
+        if let window = desktopWindow, window.isVisible, !window.isMiniaturized {
+            store?.setDesktopWindowVisible(true)
         }
     }
 
@@ -300,7 +325,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.mainMenu = mainMenu
     }
 
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard let store else { return false }
+        let sheetOpen = desktopWindow?.attachedSheet != nil
+        let isConnectedRoute = store.model.route != .connect
+        switch menuItem.action {
+        case #selector(openDesktopWindowFromMenu):
+            return true
+        case #selector(closeActiveWindowFromMenu):
+            return NSApp.keyWindow != nil && !sheetOpen
+        case #selector(openSettingsFromMenu):
+            return !sheetOpen
+        case #selector(refreshFromMenu):
+            return isConnectedRoute && !sheetOpen && !store.model.busy && !store.model.rebooting
+        case #selector(relogin):
+            return !sheetOpen && !store.model.busy
+        case #selector(forgetCredential):
+            return !sheetOpen && (store.model.isRememberingCredential || store.hasStoredCredential)
+        case #selector(toggleSidebarFromMenu), #selector(selectDesktopSectionFromMenu(_:)):
+            return isConnectedRoute && !sheetOpen
+        default:
+            return true
+        }
+    }
+
     @objc private func closeActiveWindowFromMenu() {
+        guard desktopWindow?.attachedSheet == nil else { return }
         NSApp.keyWindow?.performClose(nil)
     }
 
@@ -309,21 +359,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func openSettingsFromMenu() {
+        guard desktopWindow?.attachedSheet == nil else { return }
         openDesktopWindow()
         store?.model.desktopSettingsPresented = true
     }
 
     @objc private func refreshFromMenu() {
+        guard let store, desktopWindow?.attachedSheet == nil,
+              store.model.route != .connect, !store.model.busy, !store.model.rebooting else { return }
         Task { [weak self] in await self?.store?.refreshOnce(includeSettings: true) }
     }
 
     @objc private func toggleSidebarFromMenu() {
-        guard let store, store.model.route != .connect else { return }
+        guard let store, desktopWindow?.attachedSheet == nil, store.model.route != .connect else { return }
         store.model.sidebarVisible.toggle()
     }
 
     @objc private func selectDesktopSectionFromMenu(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
+        guard desktopWindow?.attachedSheet == nil,
+              let raw = sender.representedObject as? String,
               let section = DesktopSection(rawValue: raw),
               store?.model.route != .connect else { return }
         store?.model.desktopSection = section
@@ -345,7 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.openDesktopWindow()
                 return nil
             }
-            if flags == .command, chars == "," {
+            if flags == .command, chars == ",", !sheetOpen {
                 self.openDesktopWindow()
                 self.store?.model.desktopSettingsPresented = true
                 return nil
@@ -366,7 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.store?.model.desktopSection = sections[digit - 1]
                     return nil
                 }
-                if characters == "r" {
+                if characters == "r", self.store?.model.busy != true, self.store?.model.rebooting != true {
                     Task { [weak self] in await self?.store?.refreshOnce(includeSettings: true) }
                     return nil
                 }
@@ -376,7 +430,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func forgetCredential() {
-        guard let store, store.model.isRememberingCredential else { return }
+        guard let store, store.model.isRememberingCredential || store.hasStoredCredential else { return }
         let alert = NSAlert()
         alert.messageText = L10n.t("清除已保存的密码？", "Forget saved password?")
         alert.informativeText = L10n.t("将删除钥匙串中的密码。当前会话保持连接，下次启动需要手动登录。",
@@ -389,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func relogin() {
-        guard let store else { return }
+        guard let store, !store.model.busy else { return }
         if store.model.route != .connect {
             let alert = NSAlert()
             alert.messageText = L10n.t("切换路由器或重新登录？", "Switch router or sign in again?")
@@ -429,11 +483,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var uplinkOperationID: UUID?
     private var radioReadInFlight = false
     private var radioReadGeneration = 0
+    private var radioReadTask: Task<Void, Never>?
     private var mobileReadInFlight = false
     private var mobileReadGeneration = 0
     private var ddnsReadInFlight = false
+    private var ddnsReadGeneration = 0
     private var portMappingReadInFlight = false
+    private var portMappingReadGeneration = 0
+    private var reservationReadGeneration = 0
     private var advancedMutationInFlight = false
+    private var lastThroughputSampleAt: ContinuousClock.Instant?
     /// Settings are a separate data source from the traffic sample. Background reads
     /// never toggle the switches or replace an equal value; only a user write sets
     /// settingsBusy. This is what stopped the control page from flickering every second.
@@ -492,7 +551,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func setThemePreset(_ preset: AppThemePreset) {
         preferences.themePreset = preset
         model.themePreset = preset
-        LiquidTokens.applyTheme(preset)
+        LiquidTokens.applyTheme(preset, customColors: model.customThemeColors)
     }
 
     func setCustomThemeColors(_ colors: CustomThemeColors) {
@@ -666,11 +725,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.refreshNow = { [weak self] in
             Task { await self?.refreshOnce(includeSettings: true) }
         }
+        model.onDevicesSelected = { [weak self] in
+            self?.reloadReservations()
+        }
         model.onControlsSelected = { [weak self] in
             self?.reloadSettings(quiet: true)
-            self?.reloadMobileNetwork()
-            self?.reloadDDNS()
-            self?.reloadPortMappings()
+            self?.reloadDDNS(quiet: true)
+            self?.reloadPortMappings(quiet: true)
         }
         model.onSMSSelected = { [weak self] in
             self?.markVisibleThreadRead()
@@ -678,11 +739,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.onRadioSelected = { [weak self] in
             self?.reloadRadioLocks()
-            self?.reloadMobileNetwork()
+            self?.reloadMobileNetwork(quiet: true)
         }
         model.onNetworkServicesSelected = { [weak self] in
-            self?.reloadDDNS()
-            self?.reloadPortMappings()
+            self?.reloadDDNS(quiet: true)
+            self?.reloadPortMappings(quiet: true)
         }
     }
 
@@ -707,7 +768,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let number = model.draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
             return number.isEmpty ? nil : number
         }
-        return model.selectedThreadID ?? model.threads.first?.id
+        return model.activeThreadID
     }
 
     private func markVisibleThreadRead() {
@@ -718,21 +779,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Connection
 
-    /// Explicit sign-in also lets the user choose another router or account.
+    /// Explicit sign-in returns the user to `ConnectPage` to switch routers or accounts.
     func relogin() {
         guard !model.busy else { return }
         let credential = currentCredentials
         disconnectSession(preservingDraft: true)
+        currentCredentials = nil
         model.route = .connect
         model.connectError = nil
         if let credential {
-            model.draftAddress = (try? DeviceAddress(credential.address))?.hostText ?? credential.address
+            model.draftAddress = (try? DeviceAddress(credential.address))?.draftText ?? credential.address
             model.draftUsername = credential.username
-            model.draftPassword = credential.password
+            model.draftPassword = ""
         } else {
             loadSavedCredentialIfAny()
         }
-        if !model.draftPassword.isEmpty { connect() }
     }
 
     /// True once this process has asked for the stored credential.
@@ -743,13 +804,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// True while a credential is (supposed to be) in the Keychain.
     var isRememberingCredential: Bool { preferences.rememberConnection }
 
-    /// Removes the stored credential and turns the opt-in off.
+    /// True when a Keychain entry currently exists on disk (including post-upgrade unreadable items).
+    var hasStoredCredential: Bool { keychain.exists() }
+
+    private func setRememberConnection(_ enabled: Bool) {
+        preferences.rememberConnection = enabled
+        if model.isRememberingCredential != enabled {
+            model.isRememberingCredential = enabled
+        }
+    }
+
+    /// Removes the stored credential and turns the opt-in off while preserving an active session.
     func forgetCredential() {
         keychainSnapshot = nil
-        preferences.rememberConnection = false
+        setRememberConnection(false)
         model.savePassword = false
         model.draftPassword = ""
-        currentCredentials = nil
+        if session == nil {
+            currentCredentials = nil
+        }
         do {
             try keychain.delete()
             model.notices.show(L10n.t("已清除保存的密码，下次需要手动登录",
@@ -784,7 +857,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard preferences.rememberConnection || model.savePassword else { return }
         do {
             if let saved = try keychain.load() {
-                model.draftAddress = (try? DeviceAddress(saved.address))?.hostText ?? saved.address
+                model.draftAddress = (try? DeviceAddress(saved.address))?.draftText ?? saved.address
                 model.draftUsername = saved.username
                 model.draftPassword = saved.password
                 currentCredentials = saved
@@ -793,7 +866,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } catch {
             // A denied or missing item is not fatal: fall back to manual entry.
             keychainLoadFailed = true
-            preferences.rememberConnection = false
+            setRememberConnection(false)
             model.savePassword = false
             model.notices.show(L10n.t("无法读取已保存的连接，请重新输入密码。",
                                       "Could not load saved connection. Please re-enter your password."),
@@ -859,15 +932,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 // session keeps its own copy for reconnects, and a failed attempt must not
                 // leave a secret sitting in a visible field.
                 self.model.draftPassword = ""
-                self.startRefresh()
+                self.startRefresh(delayFirstTick: true)
                 // Conversations come from `get_sms_data`; load them once the session is live
                 // so the SMS tab is populated before the user opens it.
                 self.reloadMessages()
                 self.reloadSettings()
                 self.reloadRadioLocks()
                 self.reloadReservations()
+                self.reloadActiveSectionIfNeeded()
             } catch {
                 guard self.generation == id else { return }
+                self.refreshTask?.cancel(); self.refreshTask = nil
                 self.model.busy = false
                 self.stale = true
                 // A rejected credential must not stay in the field: the next click would
@@ -1018,9 +1093,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         reloadRadioLocks()
         reloadReservations()
         reloadMessages()
-        startRefresh()
+        reloadActiveSectionIfNeeded()
+        startRefresh(delayFirstTick: true)
     }
 
+    private func reloadActiveSectionIfNeeded() {
+        switch model.desktopSection {
+        case .router:
+            reloadDDNS(quiet: true)
+            reloadPortMappings(quiet: true)
+        case .cellular:
+            reloadMobileNetwork(quiet: true)
+        case .devices:
+            reloadReservations()
+        case .sms, .overview:
+            break
+        }
+    }
 
     /// Persists the credential only when the user asked for it.
     ///
@@ -1032,7 +1121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // preference is only the initial state of that checkbox.
         let wasRemembering = preferences.rememberConnection
         let wantsPersistence = model.savePassword
-        preferences.rememberConnection = wantsPersistence
+        setRememberConnection(wantsPersistence)
         guard wantsPersistence else {
             // Unchecking is an explicit "forget me": remove any previous item.
             if wasRemembering { try? keychain.delete(); keychainSnapshot = nil }
@@ -1044,7 +1133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             keychainSnapshot = credentials
         } catch {
             // A Keychain failure must not break a working session; report it instead.
-            preferences.rememberConnection = false
+            setRememberConnection(false)
             model.savePassword = false
             model.notices.show(L10n.format("未能写入钥匙串：%@", "Failed to save to Keychain: %@", error.localizedDescription), tone: .error)
         }
@@ -1078,10 +1167,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dataEpoch = UUID()
         model.data = PageData(snapshot: nil)
         model.lanAddress = ""
+        model.throughputHistory = []
+        lastThroughputSampleAt = nil
         settingsGeneration += 1
         radioReadGeneration += 1
+        radioReadTask = nil
         settingsReadInFlight = false; smsRefreshQueue = SMSRefreshQueue(); radioReadInFlight = false
         mobileReadGeneration += 1
+        ddnsReadGeneration += 1
+        portMappingReadGeneration += 1
+        reservationReadGeneration += 1
         mobileReadInFlight = false; ddnsReadInFlight = false; portMappingReadInFlight = false
         advancedMutationInFlight = false
         model.advancedBusy = false
@@ -1128,20 +1223,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.busy = true
         authenticationTask = Task { [weak self] in
             guard let self else { return }
+            var renewed = false
             defer {
                 if self.activeSessionID == id {
                     self.authenticationTask = nil; self.model.busy = false
-                    self.startRefresh()
+                    self.startRefresh(delayFirstTick: renewed)
                 }
             }
             do {
                 let reading = try await session.connect(username: credentials.username, password: credentials.password)
                 guard self.activeSessionID == id, !Task.isCancelled else { return }
+                renewed = true
                 self.apply(reading)
                 self.stale = false
                 self.reloadSettings(quiet: true)
                 self.reloadRadioLocks(); self.reloadReservations()
                 self.reloadMessages(quiet: true)
+                if self.model.mobileNetwork == nil { self.reloadMobileNetwork(quiet: true) }
+                self.reloadActiveSectionIfNeeded()
             } catch {
                 guard self.activeSessionID == id, !Task.isCancelled else { return }
                 self.disconnectSession(preservingDraft: true, resetPages: false)
@@ -1206,17 +1305,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func reloadReservations() {
-        guard let session, let id = activeSessionID, model.data.isLive else { return }
+        guard let session, let id = activeSessionID, model.data.isLive, !reservationInFlight else { return }
         let epoch = dataEpoch
+        reservationReadGeneration += 1
+        let readGeneration = reservationReadGeneration
         Task { [weak self] in
             guard let self else { return }
             do {
                 let reservations = try await session.readReservations()
-                guard self.isCurrent(id, epoch: epoch) else { return }
+                guard self.isCurrent(id, epoch: epoch), readGeneration == self.reservationReadGeneration else { return }
                 if self.model.reservations != reservations {
                     self.model.reservations = reservations
                 }
             } catch {
+                guard readGeneration == self.reservationReadGeneration else { return }
                 self.handleSessionFailure(error, id: id, epoch: epoch)
             }
         }
@@ -1226,12 +1328,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Polls telemetry every 3 seconds so the 90-second traffic waveform stays continuous.
     /// Only one request batch is ever started by this loop; LocalTransport serialises the device calls.
-    func startRefresh() {
-        guard autoStartRefresh, refreshTask == nil, session != nil else { return }
+    func startRefresh(delayFirstTick: Bool = false) {
+        guard autoStartRefresh, refreshTask == nil, session != nil, !model.busy else { return }
         refreshTask = Task { [weak self] in
             let clock = ContinuousClock()
-            while !Task.isCancelled {
+            if delayFirstTick {
                 guard let self else { return }
+                let interval = SessionRefreshPolicy.sampleInterval(connected: self.model.data.connected)
+                try? await clock.sleep(for: interval)
+            }
+            while !Task.isCancelled {
+                guard let self, self.session != nil else { return }
                 let started = clock.now
                 await self.refreshOnce()
                 let interval = SessionRefreshPolicy.sampleInterval(connected: self.model.data.connected)
@@ -1259,17 +1366,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if !model.data.connected { model.data.connected = true }
             let controlsVisible = desktopWindowVisible && model.route != .connect
                 && (model.desktopSection == .router || model.desktopSection == .cellular)
+            let cellularVisible = desktopWindowVisible && model.route != .connect && model.desktopSection == .cellular
             let settingsDue = !wasLive || includeSettings
                 || (controlsVisible
                     && Date().timeIntervalSince(lastSettingsReadAt) >= Self.settingsRefreshInterval)
             if settingsDue {
                 reloadSettings(quiet: !includeSettings)
-                if controlsVisible || includeSettings { reloadMobileNetwork() }
+                if cellularVisible || includeSettings { reloadMobileNetwork(quiet: !includeSettings) }
             }
             if !wasLive || includeSettings {
                 reloadReservations()
-                if model.route == .ddns || (desktopWindowVisible && model.desktopSection == .router) { reloadDDNS() }
-                if model.route == .portMapping || (desktopWindowVisible && model.desktopSection == .router) { reloadPortMappings() }
+                if model.route == .ddns || (desktopWindowVisible && model.desktopSection == .router) {
+                    reloadDDNS(quiet: !includeSettings)
+                }
+                if model.route == .portMapping || (desktopWindowVisible && model.desktopSection == .router) {
+                    reloadPortMappings(quiet: !includeSettings)
+                }
             }
             // The SMS page hits `get_sms_data` every 3 seconds while visible,
             // AND immediately whenever the device's reported `smsCount` changes.
@@ -1293,8 +1405,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let nextData = PageData(snapshot: reading.snapshot, devices: reading.devices,
                                 stale: false, connected: true)
         if model.data != nextData { model.data = nextData }
-        model.recordThroughput(downloadBps: reading.snapshot.downloadBps,
-                               uploadBps: reading.snapshot.uploadBps)
+        let now = ContinuousClock.now
+        let replaceLatest = lastThroughputSampleAt.map { now - $0 < .milliseconds(1_500) } ?? false
+        if reading.snapshot.downloadBps != nil && reading.snapshot.uploadBps != nil {
+            model.recordThroughput(downloadBps: reading.snapshot.downloadBps,
+                                   uploadBps: reading.snapshot.uploadBps,
+                                   replaceLatest: replaceLatest)
+            if !replaceLatest { lastThroughputSampleAt = now }
+        }
         // Assigning an equal array still re-renders every row; an open context menu is rebuilt
         // by that and closes, so publish only real changes.
         if model.devices != reading.devices { model.devices = reading.devices }
@@ -1309,7 +1427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if model.statusMessage != nil { model.statusMessage = nil }
         // Prime the in-memory controls state as soon as this connection is usable.
         // The first Controls click must not be the first mobile-network API request.
-        if firstLiveReading { reloadMobileNetwork() }
+        if firstLiveReading { reloadMobileNetwork(quiet: true) }
     }
 
     /// Until the scan contract is verified, the discoverable list contains only the
@@ -1423,6 +1541,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let merged = SMSThreadMerge.merge(threads: threads, keepingLocal: self.model.threads)
                 let changed = self.model.threads != merged
                 if changed { self.model.threads = merged }
+                if let sel = self.model.selectedThreadID, !merged.contains(where: { $0.id == sel }) {
+                    self.model.selectedThreadID = nil
+                }
                 self.lastSMSReadAt = Date()
                 if changed || self.model.smsLastSync == nil || !request.quiet {
                     self.model.smsLastSync = self.lastSMSReadAt
@@ -1452,11 +1573,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                  isRead: true, isSent: true)
         if let index = model.threads.firstIndex(where: { $0.phone == phone }) {
             model.threads[index].messages.append(message)
-            model.threads[index].messages.sort { $0.date < $1.date }
+            model.threads[index].messages.sort {
+                SMSThreadMerge.sortableDateKey($0.date) < SMSThreadMerge.sortableDateKey($1.date)
+            }
         } else {
             model.threads.append(SMSThread(phone: phone, messages: [message]))
         }
-        model.threads.sort { ($0.lastMessage?.date ?? "") > ($1.lastMessage?.date ?? "") }
+        model.threads.sort {
+            let leftDate = SMSThreadMerge.sortableDateKey($0.lastMessage?.date ?? "")
+            let rightDate = SMSThreadMerge.sortableDateKey($1.lastMessage?.date ?? "")
+            if leftDate != rightDate { return leftDate > rightDate }
+            return $0.phone < $1.phone
+        }
     }
 
     private static let smsDateFormatter: DateFormatter = {
@@ -1565,13 +1693,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         guard !occupied else { throw CPEError.busy }
         let epoch = dataEpoch
+        setMutationBusy(scope, true)
+        defer { if belongsToConnection(id, epoch: epoch) { setMutationBusy(scope, false) } }
+        // Let any quiet background radio lock read exit `RadioLockService` before mutating so
+        // legitimate user clicks never fail with `CPEError.busy`.
+        if scope == .radio, let pendingRead = radioReadTask {
+            radioReadGeneration += 1
+            await pendingRead.value
+            guard isCurrent(id, epoch: epoch) else { throw CancellationError() }
+        }
         if scope == .settings {
             settingsGeneration += 1; settingsReadInFlight = false
             mobileReadGeneration += 1; mobileReadInFlight = false
         }
-        if scope == .radio { radioReadGeneration += 1; radioReadInFlight = false }
-        setMutationBusy(scope, true)
-        defer { if belongsToConnection(id, epoch: epoch) { setMutationBusy(scope, false) } }
+        if scope == .radio { radioReadGeneration += 1; radioReadInFlight = false; radioReadTask = nil }
+        if scope == .advanced {
+            ddnsReadGeneration += 1; ddnsReadInFlight = false
+            portMappingReadGeneration += 1; portMappingReadInFlight = false
+        }
+        if scope == .reservation { reservationReadGeneration += 1 }
         do {
             let value = try await action(session)
             guard isCurrent(id, epoch: epoch) else { throw CancellationError() }
@@ -1714,8 +1854,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         radioReadInFlight = true
         let showBusy = !quiet || model.radioLocks == nil
         if showBusy { model.lockBusy = true }
-        Task { [weak self] in
+        radioReadTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if self.belongsToConnection(id, epoch: epoch), readGeneration == self.radioReadGeneration {
+                    self.radioReadTask = nil
+                }
+            }
             do {
                 let locks = try await session.readRadioLocks()
                 guard self.isCurrent(id, epoch: epoch), readGeneration == self.radioReadGeneration else { return }
@@ -1754,7 +1899,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func reloadMobileNetwork() {
+    private func reloadMobileNetwork(quiet: Bool = true) {
         guard let session, let id = activeSessionID, model.data.isLive,
               !mobileReadInFlight, !model.settingsBusy else { return }
         let epoch = dataEpoch
@@ -1772,6 +1917,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard self.isCurrent(id, epoch: epoch), readGeneration == self.mobileReadGeneration else { return }
                 self.mobileReadInFlight = false
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                if quiet {
+                    if case CPEError.unsupported = error {
+                        self.model.mobileNetwork = nil
+                        return
+                    }
+                    if self.model.mobileNetwork != nil { return }
+                }
                 self.model.mobileNetwork = nil
                 self.model.notices.show(L10n.format("移动网络读取失败：%@", "Failed to read mobile network: %@", error.localizedDescription), tone: .error)
             }
@@ -1787,10 +1939,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         })
     }
 
-    private func reloadDDNS() {
+    private func reloadDDNS(quiet: Bool = false) {
         guard let session, let id = activeSessionID, model.data.isLive,
               !ddnsReadInFlight, !advancedMutationInFlight else { return }
         let epoch = dataEpoch
+        ddnsReadGeneration += 1
+        let readGeneration = ddnsReadGeneration
         ddnsReadInFlight = true
         updateAdvancedBusy()
         Task { [weak self] in
@@ -1798,17 +1952,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do {
                 let wans = try await session.readWANConnections()
                 let entries = try await session.readDDNS()
-                guard self.isCurrent(id, epoch: epoch) else { return }
+                guard self.isCurrent(id, epoch: epoch), readGeneration == self.ddnsReadGeneration else { return }
                 self.ddnsReadInFlight = false
                 if self.model.wanConnections != wans { self.model.wanConnections = wans }
                 if self.model.ddnsEntries != entries { self.model.ddnsEntries = entries }
                 if !self.model.ddnsLoaded { self.model.ddnsLoaded = true }
                 self.updateAdvancedBusy()
             } catch {
-                guard self.isCurrent(id, epoch: epoch) else { return }
+                guard self.isCurrent(id, epoch: epoch), readGeneration == self.ddnsReadGeneration else { return }
                 self.ddnsReadInFlight = false
                 self.updateAdvancedBusy()
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                if quiet && self.model.ddnsLoaded { return }
                 self.model.ddnsEntries = []
                 self.model.ddnsLoaded = false
                 self.model.notices.show(L10n.format("DDNS 读取失败：%@", "Failed to read DDNS: %@", error.localizedDescription), tone: .error)
@@ -1816,10 +1971,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    private func reloadPortMappings() {
+    private func reloadPortMappings(quiet: Bool = false) {
         guard let session, let id = activeSessionID, model.data.isLive,
               !portMappingReadInFlight, !advancedMutationInFlight else { return }
         let epoch = dataEpoch
+        portMappingReadGeneration += 1
+        let readGeneration = portMappingReadGeneration
         portMappingReadInFlight = true
         updateAdvancedBusy()
         Task { [weak self] in
@@ -1827,17 +1984,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             do {
                 let wans = try await session.readWANConnections()
                 let entries = try await session.readPortMappings()
-                guard self.isCurrent(id, epoch: epoch) else { return }
+                guard self.isCurrent(id, epoch: epoch), readGeneration == self.portMappingReadGeneration else { return }
                 self.portMappingReadInFlight = false
                 if self.model.wanConnections != wans { self.model.wanConnections = wans }
                 if self.model.portMappings != entries { self.model.portMappings = entries }
                 if !self.model.portMappingsLoaded { self.model.portMappingsLoaded = true }
                 self.updateAdvancedBusy()
             } catch {
-                guard self.isCurrent(id, epoch: epoch) else { return }
+                guard self.isCurrent(id, epoch: epoch), readGeneration == self.portMappingReadGeneration else { return }
                 self.portMappingReadInFlight = false
                 self.updateAdvancedBusy()
                 guard !self.handleSessionFailure(error, id: id, epoch: epoch) else { return }
+                if quiet && self.model.portMappingsLoaded { return }
                 self.model.portMappings = []
                 self.model.portMappingsLoaded = false
                 self.model.notices.show(L10n.format("端口映射读取失败：%@", "Failed to read port mappings: %@", error.localizedDescription), tone: .error)

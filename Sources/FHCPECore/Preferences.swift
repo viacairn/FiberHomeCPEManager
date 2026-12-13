@@ -143,9 +143,6 @@ public struct Preferences: Sendable {
         }
         nonmutating set {
             box.defaults.set(newValue.rawValue, forKey: Key.themePreset)
-            if box.defaults === UserDefaults.standard {
-                NotificationCenter.default.post(name: .appThemePresetDidChange, object: newValue)
-            }
         }
     }
 
@@ -161,9 +158,6 @@ public struct Preferences: Sendable {
         nonmutating set {
             if let data = try? JSONEncoder().encode(newValue) {
                 box.defaults.set(data, forKey: Key.customThemeColors)
-                if box.defaults === UserDefaults.standard {
-                    NotificationCenter.default.post(name: .appThemePresetDidChange, object: themePreset)
-                }
             }
         }
     }

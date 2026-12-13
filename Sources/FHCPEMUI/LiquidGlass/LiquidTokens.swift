@@ -439,16 +439,8 @@ public enum LiquidTokens {
     }
 
     @Observable fileprivate final class PaletteState {
-        var preset: AppThemePreset {
-            didSet {
-                if oldValue != preset { resolved = ResolvedColors(preset: preset, custom: colors) }
-            }
-        }
-        var colors: CustomThemeColors {
-            didSet {
-                if oldValue != colors { resolved = ResolvedColors(preset: preset, custom: colors) }
-            }
-        }
+        var preset: AppThemePreset
+        var colors: CustomThemeColors
         var resolved: ResolvedColors
 
         init() {
@@ -458,6 +450,14 @@ public enum LiquidTokens {
             self.preset = initialPreset
             self.colors = initialColors
             self.resolved = ResolvedColors(preset: initialPreset, custom: initialColors)
+        }
+
+        func update(preset newPreset: AppThemePreset, colors newColors: CustomThemeColors) -> Bool {
+            guard preset != newPreset || colors != newColors else { return false }
+            preset = newPreset
+            colors = newColors
+            resolved = ResolvedColors(preset: newPreset, custom: newColors)
+            return true
         }
     }
 
@@ -469,12 +469,12 @@ public enum LiquidTokens {
     /// Active theme preset (loaded from user defaults; mutated via `applyTheme(_:customColors:)`).
     public static var currentTheme: AppThemePreset {
         get { paletteState.preset }
-        set { paletteState.preset = newValue }
+        set { _ = paletteState.update(preset: newValue, colors: paletteState.colors) }
     }
     /// Active manual custom colors (loaded from user defaults).
     public static var customColors: CustomThemeColors {
         get { paletteState.colors }
-        set { paletteState.colors = newValue }
+        set { _ = paletteState.update(preset: paletteState.preset, colors: newValue) }
     }
     /// Monotonic revision bumped on every preset switch or manual color edit.
     public nonisolated(unsafe) static var themeRevision: Int = 0
@@ -482,11 +482,7 @@ public enum LiquidTokens {
     /// Applies a theme preset (and optional manual color table) immediately and notifies all views.
     @MainActor public static func applyTheme(_ preset: AppThemePreset, customColors: CustomThemeColors? = nil) {
         let nextColors = customColors ?? paletteState.colors
-        guard paletteState.preset != preset || paletteState.colors != nextColors else { return }
-        paletteState.preset = preset
-        if let customColors {
-            paletteState.colors = customColors
-        }
+        guard paletteState.update(preset: preset, colors: nextColors) else { return }
         themeRevision &+= 1
         NotificationCenter.default.post(name: .appThemePresetDidChange, object: preset)
     }

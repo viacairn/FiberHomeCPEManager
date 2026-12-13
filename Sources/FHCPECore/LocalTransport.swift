@@ -31,6 +31,7 @@ public actor LocalTransport: DeviceRPC {
         session = URLSession(configuration: config, delegate: RedirectBlocker(), delegateQueue: nil)
     }
     public func close() { closed = true; session.invalidateAndCancel(); seed = nil }
+    public func resetNegotiation() { seed = nil }
 
     deinit {
         session.invalidateAndCancel()
@@ -114,22 +115,32 @@ public actor LocalTransport: DeviceRPC {
         let path = sign ? "/fh_api/sign/\(method)" : "/fh_api/tmp/\(publicAccess ? "FHNCAPIS" : "FHAPIS")"
         let reply = try await request(path, body: Data(wire.utf8))
         if sign { return try Self.decodeObject(reply) }
-        // Session middleware can return a plain rejection or a login page instead of
-        // the encrypted RPC object. Decode those before trying to decrypt the body.
-        let text = String(data: reply, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if text.hasPrefix("{") || text.hasPrefix("<") {
-            _ = try Self.decodeObject(reply)
-            throw CPEError.malformedResponse
-        }
-        guard text.count > 6 else { throw CPEError.malformedResponse }
+        // Session middleware can return a plain rejection, short sentinel ("0"), or a login
+        // page instead of the encrypted RPC object. Keep all decoding checks inside `do/catch`
+        // so expired/displaced protected sessions always disambiguate via `/fh_api/tmp/heartbeat`.
         do {
+            let text = String(data: reply, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if text.hasPrefix("{") || text.hasPrefix("<") {
+                _ = try Self.decodeObject(reply)
+                throw CPEError.malformedResponse
+            }
+            guard text.count > 6 else { throw CPEError.malformedResponse }
             return try Self.decodeObject(FHCodec.decrypt(String(text.dropFirst(6)), key: key))
+        } catch let authError as CPEError where authError == .authentication {
+            self.seed = nil
+            throw authError
         } catch {
-            // Distinguish a real malformed SMS payload from a displaced/expired session.
+            if let cpe = error as? CPEError, cpe == .crypto {
+                self.seed = nil
+            }
+            // Distinguish a real malformed payload from a displaced/expired session.
             // This extra read is only made on a decoding failure, never for every sample.
             if !publicAccess {
                 do { try Self.validateHeartbeat(await request("/fh_api/tmp/heartbeat")) }
-                catch CPEError.authentication { throw CPEError.authentication }
+                catch CPEError.authentication {
+                    self.seed = nil
+                    throw CPEError.authentication
+                }
                 catch { /* Preserve the original decoding error. */ }
             }
             throw error

@@ -81,6 +81,12 @@ public struct DesktopShellView: View {
             clearAutoFocus()
             triggerSectionLoads(for: section)
         }
+        .onChange(of: model.route) { oldRoute, newRoute in
+            if oldRoute == .connect && newRoute != .connect {
+                clearAutoFocus()
+                triggerSectionLoads(for: model.desktopSection)
+            }
+        }
         .onAppear {
             if model.route != .connect {
                 clearAutoFocus()
@@ -156,6 +162,9 @@ public struct DesktopShellView: View {
         .help(model.sidebarVisible
               ? L10n.t("隐藏侧边栏 (⌘⌃S)", "Hide Sidebar (⌘⌃S)")
               : L10n.t("显示侧边栏 (⌘⌃S)", "Show Sidebar (⌘⌃S)"))
+        .accessibilityLabel(model.sidebarVisible
+                            ? L10n.t("隐藏侧边栏", "Hide Sidebar")
+                            : L10n.t("显示侧边栏", "Show Sidebar"))
     }
 
     private var flatSidebar: some View {
@@ -286,6 +295,7 @@ public struct DesktopShellView: View {
             }
             .buttonStyle(LiquidButtonStyle(.glass, size: .sm, pill: true))
             .fixedSize()
+            .disabled(model.busy || model.rebooting)
             .help(L10n.t("立即刷新路由器遥测数据 (⌘R)", "Refresh router telemetry now (⌘R)"))
 
             Button(action: model.reloginAction) {
@@ -293,7 +303,9 @@ public struct DesktopShellView: View {
                     .font(.system(size: 11.5, weight: .semibold))
             }
             .buttonStyle(LiquidButtonStyle(.glass, size: .icon, pill: true))
+            .disabled(model.busy)
             .help(L10n.t("切换路由器或重新登录", "Switch router or sign in again"))
+            .accessibilityLabel(L10n.t("切换路由器或重新登录", "Switch router or sign in again"))
         }
     }
 
@@ -458,6 +470,7 @@ private struct DesktopSidebarRow: View {
 private struct SidebarNavGroup: View {
     let sections: [DesktopSection]
     let model: ShellModel
+    @Environment(\.fhcpemLanguage) private var language
 
     private var unreadSMS: Int {
         model.data.isLive ? model.threads.reduce(0) { $0 + $1.unreadCount } : 0
@@ -484,6 +497,7 @@ private struct SidebarNavGroup: View {
     }
 
     var body: some View {
+        let _ = language
         VStack(alignment: .leading, spacing: 3) {
             ForEach(sections) { section in
                 DesktopSidebarRow(
@@ -502,8 +516,10 @@ private struct SidebarNavGroup: View {
 /// into three clearly divided sections inside one unified container.
 private struct SidebarSpecsCard: View {
     let model: ShellModel
+    @Environment(\.fhcpemLanguage) private var language
 
     var body: some View {
+        let _ = language
         let data = model.data
         let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.insetCard, style: .continuous)
         let lockTitle = model.radioLocks?.mode.title ?? model.lockMode.title
@@ -585,8 +601,10 @@ private struct SidebarSpecsCard: View {
 /// Standalone lower-sidebar device identity card matching the width of `SidebarSpecsCard`.
 private struct SidebarModelCard: View {
     let model: ShellModel
+    @Environment(\.fhcpemLanguage) private var language
 
     var body: some View {
+        let _ = language
         let data = model.data
         let shape = RoundedRectangle(cornerRadius: LiquidTokens.Radius.insetCard, style: .continuous)
         VStack(alignment: .leading, spacing: 4) {
@@ -633,8 +651,10 @@ private struct SidebarModelCard: View {
 
 private struct ToolbarThroughputPill: View {
     let model: ShellModel
+    @Environment(\.fhcpemLanguage) private var language
 
     var body: some View {
+        let _ = language
         if model.data.isLive,
            let dl = MetricFormatter.bitRate(model.data.snapshot?.downloadBps),
            let ul = MetricFormatter.bitRate(model.data.snapshot?.uploadBps) {

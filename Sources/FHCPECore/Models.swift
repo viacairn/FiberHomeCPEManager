@@ -38,14 +38,21 @@ public enum CPEError: Error, LocalizedError, Sendable, Equatable {
 }
 
 public extension DeviceAddress {
-    /// Host and (non-default) port, without scheme or path.
+    /// Host and non-default port for the address's scheme, without scheme or path.
     ///
-    /// The connection form asks for a bare LAN IP; this is both what it shows and what the
-    /// footer prints next to the model name.
+    /// IPv6 literals are bracketed so the text stays valid for display and round-tripping.
     var hostText: String {
-        let host = url.host ?? ""
-        if let port = url.port, port != 80, port != 443 { return "\(host):\(port)" }
+        let rawHost = url.host ?? ""
+        let host = rawHost.contains(":") && !rawHost.hasPrefix("[") ? "[\(rawHost)]" : rawHost
+        let scheme = url.scheme?.lowercased() ?? "http"
+        let defaultPort = scheme == "https" ? 443 : 80
+        if let port = url.port, port != defaultPort { return "\(host):\(port)" }
         return host
+    }
+
+    /// Round-trip-safe form text for `ConnectPage`, preserving `https://` whenever TLS is used.
+    var draftText: String {
+        url.scheme?.lowercased() == "https" ? "https://\(hostText)" : hostText
     }
 }
 

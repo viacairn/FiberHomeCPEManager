@@ -586,6 +586,10 @@ struct WiFiRow: View {
     private func commit() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !busy else { return }
+        guard trimmed != network.ssid else {
+            editing = false
+            return
+        }
         onRename(trimmed)
         editing = false
     }
@@ -638,7 +642,7 @@ struct DDNSRow: View {
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(entry.enabled ? LiquidTokens.ink : LiquidTokens.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    LiquidBadge(entry.provider, tone: .neutral, compact: true)
+                    LiquidBadge(entry.providerTitle, tone: .neutral, compact: true)
                 }
                 Text("\(entry.wan.title) · \(entry.username)")
                     .font(.system(size: 10, weight: .medium))

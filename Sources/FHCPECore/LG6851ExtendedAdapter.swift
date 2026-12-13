@@ -169,6 +169,9 @@ public struct LG6851ExtendedAdapter: Sendable {
             "servingSinr": "X_FH_MobileNetwork.RadioSignalParameter.SSB_SINR",
             "servingArfcn": "X_FH_MobileNetwork.RadioSignalParameter.EARFCN_NBR",
             "lteBand": "X_FH_MobileNetwork.RadioSignalParameter.BAND",
+            "ltePci": "X_FH_MobileNetwork.RadioSignalParameter.PCI",
+            "lteRsrp": "X_FH_MobileNetwork.RadioSignalParameter.RSRP",
+            "lteSinr": "X_FH_MobileNetwork.RadioSignalParameter.SINR",
             "pcis": "X_FH_MobileNetwork.RadioSignalParameter.PCI_NBR",
             "bands": "X_FH_MobileNetwork.RadioSignalParameter.BAND_NBR",
             "rsrps": "X_FH_MobileNetwork.RadioSignalParameter.RSRP_NBR",
@@ -187,7 +190,10 @@ public struct LG6851ExtendedAdapter: Sendable {
             bands: r["bands"].text,
             rsrps: r["rsrps"].text,
             sinrs: r["sinrs"].text,
-            arfcns: r["arfcn"].text
+            arfcns: r["arfcn"].text,
+            ltePci: r["ltePci"].text,
+            lteRsrp: r["lteRsrp"].text,
+            lteSinr: r["lteSinr"].text
         )
     }
 
@@ -202,34 +208,52 @@ public struct LG6851ExtendedAdapter: Sendable {
         bands: String?,
         rsrps: String?,
         sinrs: String?,
-        arfcns: String?
+        arfcns: String?,
+        ltePci: String? = nil,
+        lteRsrp: String? = nil,
+        lteSinr: String? = nil
     ) -> [CellRecord] {
-        let primaryPci = LG6851Adapter.single(servingPci)
+        let nrBandLabel = LG6851Adapter.bandLabel(servingBand, isNR: true)
+        let lteBandLabel = LG6851Adapter.bandLabel(lteBand, isNR: false)
+        let primaryNRPci = (nrBandLabel != nil || lteBandLabel == nil) ? LG6851Adapter.single(servingPci) : nil
+        let primaryLTEPci = (nrBandLabel == nil && lteBandLabel != nil) ? LG6851Adapter.single(ltePci) : nil
         let pciList = Self.list(pcis)
         let bandList = Self.list(bands)
         let rsrpList = Self.list(rsrps)
         let sinrList = Self.list(sinrs)
         let arfcnList = Self.list(arfcns)
         var cells: [CellRecord] = []
+        var matchedNRServing = false
+        var matchedLTEServing = false
         for (index, pci) in pciList.enumerated() {
             guard !pci.isEmpty else { continue }
-            let tech = Self.tech(band: bandList.value(at: index))
-            let isServing = pci == primaryPci
+            let rawBand = bandList.nonEmpty(at: index)
+            let tech = Self.tech(band: rawBand, fallback: (nrBandLabel == nil && lteBandLabel != nil) ? .lte : .nr)
+            let isServing: Bool
+            if tech == .nr, !matchedNRServing, let primaryNRPci, pci == primaryNRPci {
+                matchedNRServing = true
+                isServing = true
+            } else if tech == .lte, !matchedLTEServing, let primaryLTEPci, pci == primaryLTEPci {
+                matchedLTEServing = true
+                isServing = true
+            } else {
+                isServing = false
+            }
             cells.append(CellRecord(
                 tech: tech,
-                band: Self.normalizedBand(bandList.value(at: index), tech: tech),
+                band: Self.normalizedBand(rawBand, tech: tech),
                 pci: pci,
-                channel: arfcnList.value(at: index),
-                rsrp: rsrpList.value(at: index),
-                sinr: sinrList.value(at: index),
+                channel: arfcnList.nonEmpty(at: index),
+                rsrp: rsrpList.nonEmpty(at: index),
+                sinr: sinrList.nonEmpty(at: index),
                 state: isServing ? .serving : .neighbor
             ))
         }
         // If the neighbour arrays omit the serving cell, add it from the dedicated fields.
-        if !cells.contains(where: { $0.state == .serving }), let pci = primaryPci {
+        if !matchedNRServing, let pci = primaryNRPci {
             cells.insert(CellRecord(
                 tech: .nr,
-                band: LG6851Adapter.bandLabel(servingBand, isNR: true) ?? "—",
+                band: nrBandLabel ?? "—",
                 pci: pci,
                 channel: LG6851Adapter.single(servingArfcn),
                 rsrp: LG6851Adapter.single(servingRsrp),
@@ -238,30 +262,50 @@ public struct LG6851ExtendedAdapter: Sendable {
         }
         // LTE is only listed when the firmware reports an LTE band at all; the live unit
         // leaves it empty and still echoes a stale PCI, which must not become a row.
-        if let lteBandLabel = LG6851Adapter.bandLabel(lteBand, isNR: false),
-           !cells.contains(where: { $0.tech == .lte }) {
-            cells.append(CellRecord(tech: .lte, band: lteBandLabel, pci: "—", state: .unconnected))
+        if let lteBandLabel, !cells.contains(where: { $0.tech == .lte }) {
+            if let pci = primaryLTEPci {
+                cells.insert(CellRecord(
+                    tech: .lte,
+                    band: lteBandLabel,
+                    pci: pci,
+                    channel: LG6851Adapter.single(servingArfcn),
+                    rsrp: LG6851Adapter.single(lteRsrp),
+                    sinr: LG6851Adapter.single(lteSinr),
+                    state: .serving), at: 0)
+            } else {
+                cells.append(CellRecord(tech: .lte, band: lteBandLabel, pci: "—", state: .unconnected))
+            }
         }
         return cells
     }
 
     private static func list(_ raw: String?) -> [String] {
-        guard let raw else { return [] }
-        return raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let raw, !raw.isEmpty else { return [] }
+        return raw.split(separator: ",", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    private static func tech(band: String?) -> RadioTech {
-        guard let band = band?.uppercased() else { return .nr }
+    private static func tech(band: String?, fallback: RadioTech = .nr) -> RadioTech {
+        guard let band = band?.uppercased(), band.count > 1, band.dropFirst().allSatisfy(\.isNumber) else {
+            return fallback
+        }
         if band.hasPrefix("N") { return .nr }
         if band.hasPrefix("B") { return .lte }
-        return .nr
+        return fallback
     }
 
     private static func normalizedBand(_ band: String?, tech: RadioTech) -> String {
-        guard let band, !band.isEmpty else { return "—" }
-        if band.uppercased().hasPrefix("N") || band.uppercased().hasPrefix("B") { return band }
-        guard let number = Int(band) else { return band }
-        return tech == .lte ? "B\(number)" : "n\(number)"
+        LG6851Adapter.bandLabel(band, isNR: tech == .nr) ?? "—"
+    }
+}
+
+extension Array where Element == String {
+    /// Index-aligned parallel arrays from the firmware may contain empty slots or be shorter
+    /// than the PCI list; empty/missing elements must read as "unknown" without shifting indices.
+    func nonEmpty(at index: Int) -> String? {
+        guard indices.contains(index) else { return nil }
+        let value = self[index]
+        return value.isEmpty ? nil : value
     }
 }
 

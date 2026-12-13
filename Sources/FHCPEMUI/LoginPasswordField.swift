@@ -37,6 +37,20 @@ struct LoginPasswordField: View {
 }
 
 private final class RomanSecureTextField: NSSecureTextField {
+    var pendingFocus = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard pendingFocus, let window else { return }
+        pendingFocus = false
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.window === window else { return }
+            if window.firstResponder !== self && window.firstResponder !== self.currentEditor() {
+                window.makeFirstResponder(self)
+            }
+        }
+    }
+
     override func becomeFirstResponder() -> Bool {
         (cell as? NSTextFieldCell)?.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
         let ok = super.becomeFirstResponder()
@@ -48,6 +62,20 @@ private final class RomanSecureTextField: NSSecureTextField {
 }
 
 private final class RomanPlainTextField: NSTextField {
+    var pendingFocus = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard pendingFocus, let window else { return }
+        pendingFocus = false
+        DispatchQueue.main.async { [weak self, weak window] in
+            guard let self, let window, self.window === window else { return }
+            if window.firstResponder !== self && window.firstResponder !== self.currentEditor() {
+                window.makeFirstResponder(self)
+            }
+        }
+    }
+
     override func becomeFirstResponder() -> Bool {
         (cell as? NSTextFieldCell)?.allowedInputSourceLocales = [NSAllRomanInputSourcesLocaleIdentifier]
         let ok = super.becomeFirstResponder()
@@ -131,26 +159,42 @@ private struct RomanPasswordRepresentable: NSViewRepresentable {
                 editor.setSelectedRange(NSRange(location: clampedLoc, length: 0))
             }
         }
-        if isFocused, let window = field.window {
-            let isEditingThisField = window.firstResponder === field || window.firstResponder === field.currentEditor()
-            if !isEditingThisField {
-                DispatchQueue.main.async {
-                    if field.window?.firstResponder !== field && field.window?.firstResponder !== field.currentEditor() {
-                        field.window?.makeFirstResponder(field)
+        if isFocused {
+            if let window = field.window {
+                let isEditingThisField = window.firstResponder === field || window.firstResponder === field.currentEditor()
+                if !isEditingThisField {
+                    DispatchQueue.main.async { [weak field] in
+                        guard let field, let window = field.window else { return }
+                        if window.firstResponder !== field && window.firstResponder !== field.currentEditor() {
+                            window.makeFirstResponder(field)
+                        }
                     }
                 }
+            } else if let secureField = field as? RomanSecureTextField {
+                secureField.pendingFocus = true
+            } else if let plainField = field as? RomanPlainTextField {
+                plainField.pendingFocus = true
             }
         }
     }
 
+    static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) {
+        coordinator.isDismantled = true
+        field.delegate = nil
+        field.target = nil
+        field.action = nil
+    }
+
     @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: RomanPasswordRepresentable
+        var isDismantled = false
 
         init(parent: RomanPasswordRepresentable) {
             self.parent = parent
         }
 
         func controlTextDidBeginEditing(_ obj: Notification) {
+            guard !isDismantled else { return }
             if let field = obj.object as? NSTextField,
                let editor = field.currentEditor() as? NSTextView {
                 RomanPasswordRepresentable.configureFieldEditor(editor)
@@ -159,6 +203,7 @@ private struct RomanPasswordRepresentable: NSViewRepresentable {
         }
 
         func controlTextDidEndEditing(_ obj: Notification) {
+            guard !isDismantled else { return }
             parent.onFocusChange(false)
         }
 

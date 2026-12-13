@@ -326,4 +326,32 @@ struct AppStoreOrchestrationTests {
             #expect(store.language == .zhHans)
         }
     }
+
+    @Test func reloginReturnsToConnectWithoutAutoReconnectingAndClearsPassword() async throws {
+        try await connectedStore { store, _ in
+            store.relogin()
+            #expect(store.model.route == .connect)
+            #expect(store.model.busy == false)
+            #expect(store.model.draftPassword == "")
+            #expect(!store.model.draftAddress.isEmpty)
+            #expect(store.model.draftUsername == "admin")
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(store.model.route == .connect)
+        }
+    }
+
+    @Test func forgetCredentialSyncsModelFlagAndPreservesActiveSessionAddress() async throws {
+        try await connectedStore { store, _ in
+            let initialLan = store.model.lanAddress
+            #expect(!initialLan.isEmpty)
+
+            store.forgetCredential()
+            #expect(store.model.isRememberingCredential == false)
+            #expect(store.model.savePassword == false)
+
+            await store.refreshOnce()
+            #expect(store.model.data.isLive == true)
+            #expect(store.model.lanAddress == initialLan)
+        }
+    }
 }

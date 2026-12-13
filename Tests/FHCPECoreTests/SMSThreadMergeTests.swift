@@ -93,7 +93,14 @@ struct SMSThreadMergeTests {
             message("ping", id: "send-old", date: "2026/9/5 10:00:00")
         ])
         let merged = SMSThreadMerge.merge(threads: [device], keepingLocal: [local])
-        #expect(merged[0].messages.contains { $0.id == "local-sent-1" })
+        #expect(merged[0].messages.map(\.id) == ["send-old", "local-sent-1"])
+        #expect(merged[0].lastMessage?.id == "local-sent-1")
+
+        // Across threads, October must sort ahead of September even when September is unpadded.
+        let sepThread = SMSThread(phone: "10086", messages: [message("sep", id: "m-sep", date: "2026/9/5 10:00:00")])
+        let octThread = SMSThread(phone: "10010", messages: [message("oct", id: "m-oct", date: "2026/10/05 10:00:00")])
+        let ordered = SMSThreadMerge.merge(threads: [sepThread, octThread], keepingLocal: [])
+        #expect(ordered.map(\.phone) == ["10010", "10086"])
     }
 
     @Test func oneDeviceSentMessageConsumesAtMostOnePendingLocalBubble() {

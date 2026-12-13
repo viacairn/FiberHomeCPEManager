@@ -6,12 +6,15 @@ cd "$(dirname "$0")/.."
 
 # The active CLT ships an SDK newer than the installed Swift if SDKROOT is not pinned.
 # 26.5 is the newest SDK whose Swift interface matches the installed compiler.
+pinned_sdk=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
 if [[ -z "${SDKROOT:-}" ]]; then
-  if [[ -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ]]; then
-    export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
+  if [[ -d "$pinned_sdk" ]]; then
+    export SDKROOT="$pinned_sdk"
   else
     export SDKROOT="$(xcrun --show-sdk-path)"
   fi
+elif [[ -d "$pinned_sdk" ]] && [[ "$SDKROOT" == "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk" || "$SDKROOT" == "/Library/Developer/CommandLineTools/SDKs/MacOSX27.sdk" || "$SDKROOT" == "/Library/Developer/CommandLineTools/SDKs/MacOSX27.0.sdk" ]]; then
+  export SDKROOT="$pinned_sdk"
 fi
 # Builder caches must live inside the workspace: the user-level SwiftPM caches are not
 # writable from the sandbox this project is developed in.
@@ -20,8 +23,8 @@ mkdir -p .build/tmp .build/mcache
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/mcache"
 export SWIFT_MODULE_CACHE_PATH="$PWD/.build/mcache"
 
-swift build --disable-sandbox --scratch-path .build --arch arm64 --product FiberHomeCPEManager
-bin="$(swift build --disable-sandbox --scratch-path .build --arch arm64 --show-bin-path)"
+swift build --disable-sandbox --scratch-path .build --sdk "$SDKROOT" --arch arm64 --product FiberHomeCPEManager
+bin="$(swift build --disable-sandbox --scratch-path .build --sdk "$SDKROOT" --arch arm64 --show-bin-path)"
 
 app="$PWD/build/FiberHomeCPEManager.app"
 rm -rf "$app"

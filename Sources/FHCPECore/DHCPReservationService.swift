@@ -109,14 +109,13 @@ public struct DHCPReservationService: Sendable {
                 (entryRoot + "IPAddress", requested.ip)
             ])
         } else {
-            let reply = try await rpc.call("add_set_xmlnode", data: .object([
+            try await FirmwareNodes(rpc: rpc).write("add_set_xmlnode", data: .object([
                 "url": .string(Self.staticRoot),
                 "setNode": .object([
                     "url": .strings(["MAC": "MACAddress", "IP": "IPAddress"]),
                     "value": .strings(["MAC": requested.mac, "IP": requested.ip])
                 ])
-            ]), publicAccess: false)
-            try FirmwareNodes.checkWriteReply(reply)
+            ]))
         }
         return try await read()
     }

@@ -576,7 +576,7 @@ public struct LiquidAlert<Trailing: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(s.bg, in: shape)
         .overlay(shape.strokeBorder(s.border, lineWidth: 0.85))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 }
 

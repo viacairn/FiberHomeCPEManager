@@ -6,12 +6,12 @@ import FHCPECore
 
 public enum OverviewOTPExtractor {
     private static let afterKeywordRegex: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"(?:验证码|校验码|动态码|确认码|安全码|取件码|verification\s+code|security\s+code|passcode|one-time\s+code|otp|code|pin)[^0-9]{0,18}(?<!\d)(\d{4,8})(?!\d)"#,
+        pattern: #"(?:(?:验证码|校验码|动态码|确认码|安全码|取件码)|\b(?:verification\s+code|security\s+code|passcode|one-time\s+code|otp|code|pin)\b)[^0-9]{0,18}(?<!\d)(\d{4,8})(?!\d)"#,
         options: [.caseInsensitive]
     )
 
     private static let beforeKeywordRegex: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"(?<!\d)(\d{4,8})(?!\d)[^0-9]{0,20}(?:验证码|校验码|动态码|确认码|安全码|is\s+your\s+(?:verification|security|login|one-time)?\s*code|verification\s+code|passcode|otp)"#,
+        pattern: #"(?<!\d)(\d{4,8})(?!\d)[^0-9]{0,20}(?:(?:验证码|校验码|动态码|确认码|安全码)|\b(?:is\s+your\s+(?:verification|security|login|one-time)?\s*code|verification\s+code|passcode|otp)\b)"#,
         options: [.caseInsensitive]
     )
 
@@ -44,6 +44,7 @@ public struct DesktopOverviewView: View {
     public let onOpenSMS: () -> Void
 
     @Environment(\.appNotices) private var notices
+    @Environment(\.fhcpemLanguage) private var language
 
     public init(
         model: ShellModel,
@@ -85,6 +86,7 @@ public struct DesktopOverviewView: View {
     private var data: PageData { model.data }
 
     public var body: some View {
+        let _ = language
         GeometryReader { geo in
             let compact = geo.size.width < 760
             let fitsFlat = !compact && geo.size.height >= 540
@@ -470,7 +472,6 @@ public struct DesktopOverviewView: View {
         let count5G = data.isLive ? model.devices.filter { $0.access == .wifi5G }.count : 0
         let count24G = data.isLive ? model.devices.filter { $0.access == .wifi24G }.count : 0
         let countWired = data.isLive ? model.devices.filter { $0.access == .wired }.count : 0
-        let total = max(1, count5G + count24G + countWired)
 
         return LiquidCard(padding: 0, spacing: 0, fillHeight: true) {
             HStack(spacing: 6) {
@@ -508,19 +509,17 @@ public struct DesktopOverviewView: View {
                 // Access distribution stacked capsule bar + legend
                 VStack(spacing: 6) {
                     GeometryReader { barGeo in
-                        let w = max(1, barGeo.size.width)
-                        let seg5G = count5G > 0 ? max(8, w * CGFloat(count5G) / CGFloat(total)) : 0
-                        let seg24G = count24G > 0 ? max(8, w * CGFloat(count24G) / CGFloat(total)) : 0
-                        let segWired = countWired > 0 ? max(8, w - seg5G - seg24G) : 0
-                        HStack(spacing: 2) {
-                            if count5G > 0 {
-                                Capsule().fill(LiquidTokens.signal).frame(width: seg5G)
-                            }
-                            if count24G > 0 {
-                                Capsule().fill(LiquidTokens.wavelength).frame(width: seg24G)
-                            }
-                            if countWired > 0 {
-                                Capsule().fill(LiquidTokens.inkSecondary.opacity(0.45)).frame(width: max(8, segWired))
+                        let segments: [(color: Color, count: Int)] = [
+                            (LiquidTokens.signal, count5G),
+                            (LiquidTokens.wavelength, count24G),
+                            (LiquidTokens.inkSecondary.opacity(0.45), countWired)
+                        ].filter { $0.count > 0 }
+                        let gap: CGFloat = 2
+                        let usable = max(0, barGeo.size.width - gap * CGFloat(max(0, segments.count - 1)))
+                        let widths = Self.stackedBarWidths(counts: segments.map(\.count), totalWidth: usable, minSegmentWidth: 8)
+                        HStack(spacing: gap) {
+                            ForEach(Array(segments.enumerated()), id: \.offset) { idx, seg in
+                                Capsule().fill(seg.color).frame(width: widths[idx])
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -555,9 +554,13 @@ public struct DesktopOverviewView: View {
     }
 
     private func recentClientRow(for device: ConnectedDevice, fillHeight: Bool) -> some View {
-        let isPinned = model.reservations.contains {
-            $0.mac == device.mac?.replacingOccurrences(of: "-", with: ":").uppercased()
-        }
+        let normalizedMAC = device.mac?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "-", with: ":")
+            .uppercased()
+        let isPinned = normalizedMAC.map { mac in
+            model.reservations.contains { $0.mac == mac }
+        } ?? false
         let style = DeviceRow.accessStyle(for: device.access)
         let onlineLabel = DeviceRow.onlineText(device.onlineSeconds)
 
@@ -754,6 +757,17 @@ public struct DesktopOverviewView: View {
 
     // MARK: - Helpers
 
+    /// Computes non-overflowing proportional widths for stacked bar segments while honoring `minSegmentWidth`.
+    public static func stackedBarWidths(counts: [Int], totalWidth: CGFloat, minSegmentWidth: CGFloat = 8) -> [CGFloat] {
+        guard !counts.isEmpty, totalWidth > 0 else { return Array(repeating: 0, count: counts.count) }
+        let sum = max(1, counts.reduce(0, +))
+        let floor = min(minSegmentWidth, totalWidth / CGFloat(counts.count))
+        let remaining = max(0, totalWidth - floor * CGFloat(counts.count))
+        return counts.map { count in
+            floor + remaining * CGFloat(max(0, count)) / CGFloat(sum)
+        }
+    }
+
     private var verticalRule: some View {
         Rectangle()
             .fill(LiquidTokens.border)
@@ -809,10 +823,12 @@ private struct OverviewTrafficHeroCard: View {
     var chartHeight: CGFloat = 144
     var flexibleChart: Bool = false
     @State private var hoveredIndex: Int?
+    @Environment(\.fhcpemLanguage) private var language
 
     var body: some View {
+        let _ = language
         let data = model.data
-        let samples = model.throughputHistory
+        let samples = data.isLive ? model.throughputHistory : []
         let scrubbedSample: ThroughputSample? = {
             guard let hoveredIndex, samples.indices.contains(hoveredIndex) else { return nil }
             return samples[hoveredIndex]

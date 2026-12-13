@@ -12,6 +12,7 @@ public struct DesktopCellularView: View {
 
     @Bindable public var model: ShellModel
     @Environment(\.appNotices) private var notices
+    @Environment(\.fhcpemLanguage) private var language
 
     @State private var selection: String?
     @State private var selectedLTEBands: Set<Int> = []
@@ -49,6 +50,7 @@ public struct DesktopCellularView: View {
     }
 
     public var body: some View {
+        let _ = language
         GeometryReader { geo in
             let compact = geo.size.width < 760
             let fitsFlat = !compact && geo.size.height >= 515
@@ -145,7 +147,7 @@ public struct DesktopCellularView: View {
             }
         }
         .onAppear { loadBandDrafts() }
-        .onChange(of: model.radioLocks) { _, _ in loadBandDrafts() }
+        .onChange(of: lockState) { _, _ in loadBandDrafts() }
         .sheet(isPresented: $cellEditorPresented) { cellEditorSheet }
     }
 
@@ -162,7 +164,6 @@ public struct DesktopCellularView: View {
         let rssiNum = MetricFormatter.number(data.radio.rssi)
         let carriers = data.isLive ? (data.snapshot?.carriers ?? []) : []
         let primary = carriers.first { $0.role == .primary }
-        let secondaries = carriers.filter { $0.role == .secondary && $0.isPresent }
 
         let plmn = data.radio.plmn ?? data.snapshot?.plmn
         let operatorText: String? = {
@@ -184,9 +185,7 @@ public struct DesktopCellularView: View {
         }()
         let caText: String? = {
             guard data.isLive else { return nil }
-            let base = data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC")
-            guard !secondaries.isEmpty else { return base }
-            return "\(base) +\(secondaries.count)"
+            return data.snapshot?.carrierAggregationLabel ?? L10n.t("单载波 PCC", "1CC PCC")
         }()
         let cqiQciText: String? = {
             let parts = [normalizedRF(data.radio.cqi), normalizedRF(data.radio.qci)]
@@ -729,6 +728,11 @@ public struct DesktopCellularView: View {
     }
 
     private func loadBandDrafts() {
+        guard hasConfirmedLockState else {
+            selectedLTEBands = []
+            selectedNRBands = []
+            return
+        }
         selectedLTEBands = Set(effectiveLockState.lteBands)
         selectedNRBands = Set(effectiveLockState.nrBands)
     }
@@ -762,9 +766,10 @@ public struct DesktopCellularView: View {
     private var cellEditorError: String? {
         let rawARFCN = editingCellARFCN.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawPCI = editingCellPCI.trimmingCharacters(in: .whitespacesAndNewlines)
-        if rawARFCN.isEmpty { return nil }
-        guard let arfcn = Int(rawARFCN), (0...875000).contains(arfcn) else {
-            return L10n.t("频点 ARFCN 须为 0–875000 之间的整数。", "ARFCN must be an integer between 0 and 875000.")
+        if !rawARFCN.isEmpty {
+            guard let arfcn = Int(rawARFCN), (0...875000).contains(arfcn) else {
+                return L10n.t("频点 ARFCN 须为 0–875000 之间的整数。", "ARFCN must be an integer between 0 and 875000.")
+            }
         }
         if !rawPCI.isEmpty {
             guard let pci = Int(rawPCI), (0...2000).contains(pci) else {
@@ -814,7 +819,7 @@ public struct DesktopCellularView: View {
 // MARK: - 2. Desktop Devices Master + Inspector
 
 public struct DesktopDevicesView: View {
-    private enum SortColumn { case name, ip, link, online }
+    public enum SortColumn { case name, ip, link, online }
 
     @Bindable public var model: ShellModel
     @State private var selectedDeviceID: String?
@@ -824,8 +829,47 @@ public struct DesktopDevicesView: View {
     @State private var editingDevice: ConnectedDevice?
     @State private var removingReservation = false
     @Environment(\.appNotices) private var notices
+    @Environment(\.fhcpemLanguage) private var language
 
     public init(model: ShellModel) { self.model = model }
+
+    public static func sortDevices(
+        _ devices: [ConnectedDevice],
+        by column: SortColumn,
+        ascending: Bool
+    ) -> [ConnectedDevice] {
+        devices.sorted { lhs, rhs in
+            let order: ComparisonResult
+            switch column {
+            case .name:
+                order = lhs.name.localizedStandardCompare(rhs.name)
+            case .ip:
+                order = lhs.ip.localizedStandardCompare(rhs.ip)
+            case .link:
+                order = DeviceRow.accessTitle(for: lhs.access)
+                    .localizedStandardCompare(DeviceRow.accessTitle(for: rhs.access))
+            case .online:
+                let lSec = lhs.onlineSeconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+                let rSec = rhs.onlineSeconds.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+                switch (lSec, rSec) {
+                case let (l?, r?) where l != r:
+                    return ascending ? (l < r) : (l > r)
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                default:
+                    order = .orderedSame
+                }
+            }
+            if order != .orderedSame {
+                return ascending ? (order == .orderedAscending) : (order == .orderedDescending)
+            }
+            let nameTie = lhs.name.localizedStandardCompare(rhs.name)
+            if nameTie != .orderedSame { return nameTie == .orderedAscending }
+            return lhs.id < rhs.id
+        }
+    }
 
     private var filtered: [ConnectedDevice] {
         guard model.data.isLive else { return [] }
@@ -839,20 +883,7 @@ public struct DesktopDevicesView: View {
                 || (device.hostname?.localizedCaseInsensitiveContains(q) ?? false)
         }
         guard let sortColumn else { return matches }
-        return matches.sorted { lhs, rhs in
-            let ordered: Bool
-            switch sortColumn {
-            case .name:
-                ordered = lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-            case .ip:
-                ordered = lhs.ip.localizedStandardCompare(rhs.ip) == .orderedAscending
-            case .link:
-                ordered = DeviceRow.accessTitle(for: lhs.access).localizedStandardCompare(DeviceRow.accessTitle(for: rhs.access)) == .orderedAscending
-            case .online:
-                ordered = (lhs.onlineSeconds ?? -1) < (rhs.onlineSeconds ?? -1)
-            }
-            return sortAscending ? ordered : !ordered
-        }
+        return Self.sortDevices(matches, by: sortColumn, ascending: sortAscending)
     }
 
     private func toggleSort(_ column: SortColumn) {
@@ -865,6 +896,7 @@ public struct DesktopDevicesView: View {
     }
 
     public var body: some View {
+        let _ = language
         let filteredDevices = filtered
         let currentSelected = filteredDevices.first { $0.id == selectedDeviceID } ?? filteredDevices.first
         GeometryReader { geo in
@@ -1071,21 +1103,27 @@ public struct DesktopDevicesView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button(L10n.t("复制 IP 地址", "Copy IP Address")) {
-                copyText(device.ip)
+            let trimmedIP = device.ip.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedIP.isEmpty && trimmedIP != "—" {
+                Button(L10n.t("复制 IP 地址", "Copy IP Address")) {
+                    copyText(trimmedIP)
+                }
             }
             if let mac = device.mac?.trimmingCharacters(in: .whitespacesAndNewlines), !mac.isEmpty {
                 Button(L10n.t("复制 MAC 地址", "Copy MAC Address")) {
                     copyText(mac.uppercased())
                 }
-                Divider()
-                Button(reserved ? L10n.t("修改固定 IP…", "Edit Static IP…") : L10n.t("设置固定 IP…", "Assign Static IP…")) {
-                    editingDevice = device
+                if model.reserveIP != nil {
+                    Divider()
+                    Button(reserved ? L10n.t("修改固定 IP…", "Edit Static IP…") : L10n.t("设置固定 IP…", "Assign Static IP…")) {
+                        editingDevice = device
+                    }
                 }
-                if reserved {
+                if reserved && model.removeReservation != nil {
                     Button(L10n.t("取消固定 IP", "Remove Static IP"), role: .destructive) {
                         removeReservation(device)
                     }
+                    .disabled(removingReservation)
                 }
             }
         }
@@ -1129,7 +1167,11 @@ public struct DesktopDevicesView: View {
                                 .foregroundStyle(LiquidTokens.inkTertiary)
 
                             VStack(spacing: 0) {
-                                inspectorRow(L10n.t("IP 地址", "IP Address"), device.ip, mono: true, copyable: true)
+                                let trimmedIP = device.ip.trimmingCharacters(in: .whitespacesAndNewlines)
+                                inspectorRow(L10n.t("IP 地址", "IP Address"),
+                                             trimmedIP.isEmpty ? "—" : trimmedIP,
+                                             mono: true,
+                                             copyable: !trimmedIP.isEmpty && trimmedIP != "—")
                                 LiquidSeparator(leadingInset: 8, trailingInset: 8)
                                 inspectorRow(L10n.t("MAC 地址", "MAC Address"),
                                              normalizedMAC.isEmpty ? "—" : normalizedMAC.uppercased(),
@@ -1287,6 +1329,7 @@ private struct DesktopDeviceRowHoverWrapper<Content: View>: View {
 
 public struct DesktopRouterNetworkView: View {
     @Bindable public var model: ShellModel
+    @Environment(\.fhcpemLanguage) private var language
 
     @State private var showDisabledWiFi = false
     @State private var draftTime = "04:30"
@@ -1307,6 +1350,7 @@ public struct DesktopRouterNetworkView: View {
     private var enabledWiFi: [WiFiNetwork] { (settings?.wifi ?? []).filter(\.enabled) }
 
     public var body: some View {
+        let _ = language
         Group {
             if model.data.isLive {
                 GeometryReader { geo in
@@ -1397,7 +1441,9 @@ public struct DesktopRouterNetworkView: View {
             }
         }
         .onAppear { syncDraft(force: true) }
-        .onChange(of: model.settings) { _, _ in syncDraft(force: false) }
+        .onChange(of: settings) { oldSettings, newSettings in
+            syncDraft(force: oldSettings == nil && newSettings != nil)
+        }
         .sheet(isPresented: $model.ddnsEditorPresented, onDismiss: model.dismissDDNSEditor) {
             let editorWANs = model.editingDDNS == nil ? model.availableDDNSWANs : model.wanConnections
             let input = model.ddnsDraft.input(wans: editorWANs)
@@ -1548,6 +1594,7 @@ public struct DesktopRouterNetworkView: View {
                             let t = pendingUplink; self.pendingUplink = nil; model.switchUplink(t)
                         }
                         .buttonStyle(LiquidButtonStyle(.primary, size: .xs, pill: true))
+                        .disabled(busy || settings == nil)
                     }
                 }
                 .padding(10)
@@ -1904,6 +1951,7 @@ public struct DesktopRouterNetworkView: View {
 public struct DesktopSMSView: View {
     @Bindable public var model: ShellModel
     @State private var searchText = ""
+    @Environment(\.fhcpemLanguage) private var language
 
     public init(model: ShellModel) { self.model = model }
 
@@ -1924,13 +1972,12 @@ public struct DesktopSMSView: View {
             let trimmed = model.draftNumber.trimmingCharacters(in: .whitespacesAndNewlines)
             return trimmed.isEmpty ? nil : model.threads.first { $0.phone == trimmed }
         }
-        if let id = model.selectedThreadID, let match = model.threads.first(where: { $0.id == id }) {
-            return match
-        }
-        return model.threads.first
+        guard let id = model.activeThreadID else { return nil }
+        return model.threads.first { $0.id == id }
     }
 
     public var body: some View {
+        let _ = language
         Group {
             if !model.data.isLive {
                 LiquidEmptyState(
@@ -2043,8 +2090,18 @@ public struct DesktopSMSView: View {
                                 }
                                 .scrollIndicators(.automatic)
                                 .modifier(MessageInitialScrollAnchor())
-                                .onChange(of: activeThread?.messages.last?.id) { oldID, newID in
-                                    guard oldID != nil, let newID else { return }
+                                .onAppear {
+                                    if let lastID = activeThread?.messages.last?.id {
+                                        proxy.scrollTo(lastID, anchor: .bottom)
+                                    }
+                                }
+                                .onChange(of: activeThread?.id) { _, _ in
+                                    if let lastID = activeThread?.messages.last?.id {
+                                        proxy.scrollTo(lastID, anchor: .bottom)
+                                    }
+                                }
+                                .onChange(of: activeThread?.messages.last?.id) { _, newID in
+                                    guard let newID else { return }
                                     proxy.scrollTo(newID, anchor: .bottom)
                                 }
                             }
@@ -2319,7 +2376,9 @@ public struct DesktopSettingsSheet: View {
             SettingsSessionCard(model: model) {
                 model.desktopSettingsPresented = false
                 dismiss()
-                model.reloginAction()
+                DispatchQueue.main.async {
+                    model.reloginAction()
+                }
             }
             shortcutsFooterStrip
         }

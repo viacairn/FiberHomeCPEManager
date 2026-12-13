@@ -25,6 +25,7 @@ public struct ConnectPage: View {
 
     @FocusState private var focus: ConnectionField?
     @Environment(\.appNotices) private var notices
+    @Environment(\.fhcpemLanguage) private var language
     @State private var revealPassword = false
     @State private var localValidationError: String?
     @State private var passwordHovering = false
@@ -37,6 +38,7 @@ public struct ConnectPage: View {
 
     private func submit() {
         guard !busy else { return }
+        address = Self.cleanAddress(address)
         password = PasswordInput.westernOnly(password).trimmingCharacters(in: .whitespacesAndNewlines)
         if let issue = PasswordInput.issue(in: password) {
             focus = .password
@@ -48,15 +50,27 @@ public struct ConnectPage: View {
     }
 
     static func cleanAddress(_ text: String) -> String {
-        var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        for scheme in ["http://", "https://"] where value.lowercased().hasPrefix(scheme) {
-            value = String(value.dropFirst(scheme.count))
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("https://") {
+            let rest = String(trimmed.dropFirst("https://".count))
+            let authority = rest.firstIndex(of: "/").map { String(rest[..<$0]) } ?? rest
+            return "https://" + authority
         }
-        if let slash = value.firstIndex(of: "/") { value = String(value[..<slash]) }
-        return value
+        if lower.hasPrefix("http://") {
+            let rest = String(trimmed.dropFirst("http://".count))
+            let authority = rest.firstIndex(of: "/").map { String(rest[..<$0]) } ?? rest
+            return authority
+        }
+        if let slash = trimmed.firstIndex(of: "/") {
+            return String(trimmed[..<slash])
+        }
+        return trimmed
     }
 
     public var body: some View {
+        let _ = language
         LiquidCard(padding: 20, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(L10n.t("登录路由器管理接口", "Sign in to Router"))
@@ -85,8 +99,16 @@ public struct ConnectPage: View {
                       .disabled(busy)
                       .accessibilityLabel(L10n.t("导入网关地址", "Detect gateway address"))
                   }) {
-                let stripped = Self.cleanAddress(address)
-                if stripped != address { address = stripped }
+                // Only auto-clean pasted full URLs or whitespace; do not truncate while
+                // the user is mid-typing a scheme like `https://`.
+                let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+                let lower = trimmed.lowercased()
+                let isTypingScheme = lower == "http:" || lower == "http:/"
+                    || lower == "https:" || lower == "https:/"
+                if !isTypingScheme, (trimmed != address || trimmed.contains("://") || trimmed.contains("/")) {
+                    let cleaned = Self.cleanAddress(trimmed)
+                    if cleaned != address { address = cleaned }
+                }
             }
 
             field(L10n.t("账号", "Username"), placeholder: "admin",

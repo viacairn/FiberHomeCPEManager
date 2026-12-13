@@ -36,7 +36,7 @@ public struct LG6851Adapter: DeviceAdapter {
         // The firmware returns a numeric reason instead of a bare failure. Surfacing it is the
         // difference between "check your password" and "you are locked out for a minute",
         // which an earlier version collapsed into one generic message.
-        let result = r["result"].text ?? ""
+        guard let result = r["result"].text else { throw CPEError.malformedResponse }
         guard result == "0" else { throw Self.loginError(forCode: result) }
         // A login result alone is insufficient: confirm a protected read actually works.
         let info = try await read(["model": "DeviceInfo.ModelName", "firmware": "DeviceInfo.SoftwareVersion"])
@@ -174,21 +174,22 @@ public struct LG6851Adapter: DeviceAdapter {
         s.network = Self.networkLabel(tech: s.activeTech)
         s.nrMode = Self.nrMode(workMode)
 
-        s.nr.rsrp = Self.single(r["radio.SSB_RSRP"].text)
-        s.nr.rsrq = Self.single(r["radio.SSB_RSRQ"].text)
-        s.nr.sinr = Self.single(r["radio.SSB_SINR"].text)
-        s.nr.rssi = Self.single(r["radio.SSB_RSSI"].text)
-        s.nr.band = nrBand
-        s.nr.pci = Self.single(r["radio.NR_PCI"].text)
-        s.nr.cell = Self.single(r["radio.NCGI"].text)
-        s.nr.arfcn = Self.single(r["radio.EARFCN_NBR"].text)
-        s.nr.cqi = Self.single(r["radio.NR_CQI"].text)
-        s.nr.power = Self.single(r["radio.NR_Power"].text)
-        s.nr.qci = Self.single(r["radio.NR_QCI"].text)
-        s.nr.tac = Self.single(r["radio.TAC"].text)
-        s.nr.plmn = Self.single(r["radio.PLMN"].text)
-        s.nr.dlAmbrKbps = Self.single(r["radio.DL_AMBR"].text).flatMap(Double.init)
-        s.nr.ulAmbrKbps = Self.single(r["radio.UL_AMBR"].text).flatMap(Double.init)
+        if nrBand != nil || s.activeTech == .nr {
+            s.nr.rsrp = Self.single(r["radio.SSB_RSRP"].text)
+            s.nr.rsrq = Self.single(r["radio.SSB_RSRQ"].text)
+            s.nr.sinr = Self.single(r["radio.SSB_SINR"].text)
+            s.nr.rssi = Self.single(r["radio.SSB_RSSI"].text)
+            s.nr.band = nrBand
+            s.nr.pci = Self.single(r["radio.NR_PCI"].text)
+            s.nr.cell = Self.single(r["radio.NCGI"].text)
+            s.nr.cqi = Self.single(r["radio.NR_CQI"].text)
+            s.nr.power = Self.single(r["radio.NR_Power"].text)
+            s.nr.qci = Self.single(r["radio.NR_QCI"].text)
+            s.nr.tac = Self.single(r["radio.TAC"].text)
+            s.nr.plmn = Self.single(r["radio.PLMN"].text)
+            s.nr.dlAmbrKbps = Self.single(r["radio.DL_AMBR"].text).flatMap(Double.init)
+            s.nr.ulAmbrKbps = Self.single(r["radio.UL_AMBR"].text).flatMap(Double.init)
+        }
 
         // LTE readings are only meaningful when an LTE band is actually reported. The
         // live unit leaves BAND empty while still echoing a stale PCI/RSRP of zero.
@@ -202,8 +203,11 @@ public struct LG6851Adapter: DeviceAdapter {
             s.lte.cell = Self.single(r["radio.ECGI"].text)
             s.lte.cqi = Self.single(r["radio.LTE_CQI"].text)
             s.lte.power = Self.single(r["radio.LTE_Power"].text)
+            s.lte.qci = Self.single(r["radio.QCI"].text)
             s.lte.tac = Self.single(r["radio.TAC"].text)
             s.lte.plmn = Self.single(r["radio.PLMN"].text)
+            s.lte.dlAmbrKbps = Self.single(r["radio.DL_AMBR"].text).flatMap(Double.init)
+            s.lte.ulAmbrKbps = Self.single(r["radio.UL_AMBR"].text).flatMap(Double.init)
         }
 
         s.todayBytes = r["traffic.TodayTotalBytes"].double
@@ -250,7 +254,10 @@ public struct LG6851Adapter: DeviceAdapter {
             bands: r["radio.BAND_NBR"].text,
             rsrps: r["radio.RSRP_NBR"].text,
             sinrs: r["radio.SINR_NBR"].text,
-            arfcns: r["radio.EARFCN_NBR"].text
+            arfcns: r["radio.EARFCN_NBR"].text,
+            ltePci: r["radio.PCI"].text,
+            lteRsrp: r["radio.RSRP"].text,
+            lteSinr: r["radio.SINR"].text
         )
         let carrierReply: JSONValue
         do {
@@ -263,6 +270,17 @@ public struct LG6851Adapter: DeviceAdapter {
             carrierReply = .null
         }
         s.carriers = Self.carriers(carrierReply)
+        let primaryCarrierArfcn = s.carriers.first(where: { $0.role == .primary })?.arfcn
+        if nrBand != nil || s.activeTech == .nr {
+            s.nr.arfcn = primaryCarrierArfcn
+                ?? s.cells.first(where: { $0.tech == .nr && $0.state == .serving })?.channel
+                ?? Self.single(r["radio.EARFCN_NBR"].text)
+        }
+        if lteBand != nil {
+            s.lte.arfcn = (s.activeTech == .lte ? primaryCarrierArfcn : nil)
+                ?? s.cells.first(where: { $0.tech == .lte && $0.state == .serving })?.channel
+                ?? (s.activeTech == .lte ? Self.single(r["radio.EARFCN_NBR"].text) : nil)
+        }
         s.capabilities = CapabilitySet(bands: true, cells: true, sms: true)
         return s
     }
@@ -366,19 +384,31 @@ public struct LG6851Adapter: DeviceAdapter {
         return nil
     }
 
+    private static let emptyBandPlaceholders: Set<String> = [
+        "0", "-", "—", "NULL", "NONE", "N/A", "UNKNOWN"
+    ]
+
     static func bandLabel(_ raw: String?, isNR: Bool) -> String? {
         guard let raw = single(raw) else { return nil }
-        if raw == "0" { return nil }
-        if raw.uppercased().hasPrefix("N") || raw.uppercased().hasPrefix("B") { return raw }
-        guard let number = Int(raw) else { return raw }
+        let upper = raw.uppercased()
+        if emptyBandPlaceholders.contains(upper) { return nil }
+        if (upper.hasPrefix("N") || upper.hasPrefix("B")),
+           upper.count > 1, upper.dropFirst().allSatisfy(\.isNumber) {
+            return raw
+        }
+        guard let number = Int(raw), number > 0 else { return nil }
         return isNR ? "n\(number)" : "B\(number)"
     }
 
     static func bandLabel(_ raw: String?) -> String? {
         guard let raw = single(raw) else { return nil }
-        if raw == "0" { return nil }
-        if raw.uppercased().hasPrefix("N") || raw.uppercased().hasPrefix("B") { return raw }
-        guard let number = Int(raw) else { return raw }
+        let upper = raw.uppercased()
+        if emptyBandPlaceholders.contains(upper) { return nil }
+        if (upper.hasPrefix("N") || upper.hasPrefix("B")),
+           upper.count > 1, upper.dropFirst().allSatisfy(\.isNumber) {
+            return raw
+        }
+        guard let number = Int(raw), number > 0 else { return nil }
         // Heuristic fallback when caller does not specify RAT: NR-only bands are > 71.
         return bandLabel(raw, isNR: number > 71)
     }
