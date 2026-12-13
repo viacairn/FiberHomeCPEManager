@@ -70,10 +70,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0xEFF2F6,
             ambientPrimary: 0xD6EEFF, ambientPrimaryAlpha: 0.30,
             ambientSecondary: 0xE2E7FB, ambientSecondaryAlpha: 0.18,
-            glassChrome: 0xF4F6F9, glassCapsule: 0xFAFBFD,
+            glassChrome: 0xEFF2F6, glassCapsule: 0xFAFBFD,
             card: 0xFAFBFD, cardProminent: 0xFAFBFD, cardHover: 0xF0F3F8,
-            well: 0xECEFF4, controlFill: 0xE5E9F0, controlHover: 0xDAE0EA,
-            inputBackground: 0xF3F5F9,
+            well: 0xE6EAF0, controlFill: 0xE5E9F0, controlHover: 0xDAE0EA,
+            inputBackground: 0xEFF2F6,
             specularTop: 0xFFFFFF, specularTopAlpha: 0.96,
             specularBottom: 0x111419, specularBottomAlpha: 0.045,
             border: 0xDCE1E8, borderStrong: 0xBCC4D0,
@@ -89,10 +89,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0x090B0E,
             ambientPrimary: 0x0B385C, ambientPrimaryAlpha: 0.18,
             ambientSecondary: 0x1A254B, ambientSecondaryAlpha: 0.12,
-            glassChrome: 0x111418, glassCapsule: 0x1E2229,
+            glassChrome: 0x090B0E, glassCapsule: 0x1A1D22,
             card: 0x1A1D22, cardProminent: 0x1A1D22, cardHover: 0x22262D,
-            well: 0x23272F, controlFill: 0x262B34, controlHover: 0x303641,
-            inputBackground: 0x111419,
+            well: 0x22262E, controlFill: 0x262B34, controlHover: 0x303641,
+            inputBackground: 0x0E1115,
             specularTop: 0xE4EAF2, specularTopAlpha: 0.14,
             specularBottom: 0x000000, specularBottomAlpha: 0.44,
             border: 0x2C303A, borderStrong: 0x434956,
@@ -112,10 +112,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0xEAF0F6,
             ambientPrimary: 0xDCEAF8, ambientPrimaryAlpha: 0.30,
             ambientSecondary: 0xE3E3FA, ambientSecondaryAlpha: 0.18,
-            glassChrome: 0xEFF4F9, glassCapsule: 0xF7FAFD,
+            glassChrome: 0xEAF0F6, glassCapsule: 0xF7FAFD,
             card: 0xF7FAFD, cardProminent: 0xF7FAFD, cardHover: 0xEDF3F9,
-            well: 0xE8EFF7, controlFill: 0xE1EAF3, controlHover: 0xD5E1ED,
-            inputBackground: 0xF0F5FA,
+            well: 0xE2EAF3, controlFill: 0xE1EAF3, controlHover: 0xD5E1ED,
+            inputBackground: 0xEAF0F6,
             specularTop: 0xFFFFFF, specularTopAlpha: 0.92,
             specularBottom: 0x182028, specularBottomAlpha: 0.045,
             border: 0xD3DFEB, borderStrong: 0xB4C4D4,
@@ -131,10 +131,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0x0C1015,
             ambientPrimary: 0x283C52, ambientPrimaryAlpha: 0.16,
             ambientSecondary: 0x312F4A, ambientSecondaryAlpha: 0.12,
-            glassChrome: 0x131920, glassCapsule: 0x1E2630,
+            glassChrome: 0x0C1015, glassCapsule: 0x1A2129,
             card: 0x1A2129, cardProminent: 0x1A2129, cardHover: 0x212A34,
             well: 0x222B35, controlFill: 0x242E39, controlHover: 0x2E3A47,
-            inputBackground: 0x12181F,
+            inputBackground: 0x10151C,
             specularTop: 0xD5E2F0, specularTopAlpha: 0.12,
             specularBottom: 0x06090C, specularBottomAlpha: 0.36,
             border: 0x2E3843, borderStrong: 0x455362,
@@ -154,10 +154,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0xF3ECE4,
             ambientPrimary: 0xF5E5D5, ambientPrimaryAlpha: 0.28,
             ambientSecondary: 0xF8DDD4, ambientSecondaryAlpha: 0.18,
-            glassChrome: 0xF6F0E9, glassCapsule: 0xFCF9F5,
+            glassChrome: 0xF3ECE4, glassCapsule: 0xFCF9F5,
             card: 0xFCF9F5, cardProminent: 0xFCF9F5, cardHover: 0xF3ECE3,
-            well: 0xEFE7DD, controlFill: 0xEAE0D5, controlHover: 0xE0D3C5,
-            inputBackground: 0xF6F0E8,
+            well: 0xEBE1D6, controlFill: 0xEAE0D5, controlHover: 0xE0D3C5,
+            inputBackground: 0xF3ECE4,
             specularTop: 0xFFFDFB, specularTopAlpha: 0.92,
             specularBottom: 0x241D16, specularBottomAlpha: 0.045,
             border: 0xE2D7CB, borderStrong: 0xCBBDAE,
@@ -173,10 +173,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0x120E0B,
             ambientPrimary: 0x43311F, ambientPrimaryAlpha: 0.16,
             ambientSecondary: 0x452A24, ambientSecondaryAlpha: 0.12,
-            glassChrome: 0x1A1511, glassCapsule: 0x26201A,
+            glassChrome: 0x120E0B, glassCapsule: 0x231D18,
             card: 0x231D18, cardProminent: 0x231D18, cardHover: 0x2B241E,
             well: 0x2D261F, controlFill: 0x302922, controlHover: 0x3B322A,
-            inputBackground: 0x18130F,
+            inputBackground: 0x17120E,
             specularTop: 0xEDE0D3, specularTopAlpha: 0.12,
             specularBottom: 0x0A0705, specularBottomAlpha: 0.38,
             border: 0x3D342C, borderStrong: 0x5A4E42,
@@ -196,10 +196,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0xECEFF2,
             ambientPrimary: 0xE5E9EE, ambientPrimaryAlpha: 0.28,
             ambientSecondary: 0xE3E8EC, ambientSecondaryAlpha: 0.18,
-            glassChrome: 0xF1F4F6, glassCapsule: 0xF9FAFB,
+            glassChrome: 0xECEFF2, glassCapsule: 0xF9FAFB,
             card: 0xF9FAFB, cardProminent: 0xF9FAFB, cardHover: 0xEFF2F5,
-            well: 0xEAECEF, controlFill: 0xE3E7EA, controlHover: 0xD7DDE1,
-            inputBackground: 0xF2F4F6,
+            well: 0xE4E8EC, controlFill: 0xE3E7EA, controlHover: 0xD7DDE1,
+            inputBackground: 0xECEFF2,
             specularTop: 0xFFFFFF, specularTopAlpha: 0.92,
             specularBottom: 0x1B1F22, specularBottomAlpha: 0.045,
             border: 0xD8DDE2, borderStrong: 0xBCC3CA,
@@ -215,10 +215,10 @@ public struct LiquidThemePalette: Sendable {
             canvas: 0x0D0F11,
             ambientPrimary: 0x2B3034, ambientPrimaryAlpha: 0.16,
             ambientSecondary: 0x242D30, ambientSecondaryAlpha: 0.12,
-            glassChrome: 0x141719, glassCapsule: 0x202427,
+            glassChrome: 0x0D0F11, glassCapsule: 0x1C1F22,
             card: 0x1C1F22, cardProminent: 0x1C1F22, cardHover: 0x23272B,
             well: 0x24282C, controlFill: 0x272C30, controlHover: 0x31373C,
-            inputBackground: 0x121517,
+            inputBackground: 0x111416,
             specularTop: 0xE0E5E9, specularTopAlpha: 0.12,
             specularBottom: 0x060708, specularBottomAlpha: 0.38,
             border: 0x303539, borderStrong: 0x4A5056,
@@ -390,14 +390,14 @@ public enum LiquidTokens {
             func solid(_ lHex: UInt32, _ dHex: UInt32, alpha: CGFloat = 1.0) -> Color {
                 pair((lHex, alpha), (dHex, alpha))
             }
-            canvas = solid(l.canvas, d.canvas, alpha: 0.96)
+            canvas = solid(l.canvas, d.canvas, alpha: 1.0)
             canvasOpaque = solid(l.canvas, d.canvas, alpha: 1.0)
             ambientTeal = pair((l.ambientPrimary, l.ambientPrimaryAlpha), (d.ambientPrimary, d.ambientPrimaryAlpha))
             ambientSapphire = pair((l.ambientSecondary, l.ambientSecondaryAlpha), (d.ambientSecondary, d.ambientSecondaryAlpha))
-            glassChrome = solid(l.glassChrome, d.glassChrome, alpha: 0.90)
-            glassCapsule = solid(l.glassCapsule, d.glassCapsule, alpha: 0.90)
-            card = solid(l.card, d.card, alpha: 0.98)
-            cardProminent = solid(l.cardProminent, d.cardProminent, alpha: 0.98)
+            glassChrome = solid(l.glassChrome, d.glassChrome, alpha: 1.0)
+            glassCapsule = solid(l.glassCapsule, d.glassCapsule, alpha: 1.0)
+            card = solid(l.card, d.card, alpha: 1.0)
+            cardProminent = solid(l.cardProminent, d.cardProminent, alpha: 1.0)
             cardHover = solid(l.cardHover, d.cardHover, alpha: 0.96)
             well = solid(l.well, d.well, alpha: 0.76)
             controlFill = solid(l.controlFill, d.controlFill, alpha: 0.92)

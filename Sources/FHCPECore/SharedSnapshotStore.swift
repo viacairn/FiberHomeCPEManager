@@ -172,7 +172,7 @@ public struct CustomThemeModeColors: Codable, Equatable, Sendable {
     }
 
     public static let defaultLight = CustomThemeModeColors(
-        canvas: 0xEFF2F6, card: 0xFAFBFD, glassChrome: 0xF4F6F9, well: 0xECEFF4,
+        canvas: 0xEFF2F6, card: 0xFAFBFD, glassChrome: 0xEFF2F6, well: 0xE6EAF0,
         border: 0xDCE1E8, borderStrong: 0xBCC4D0,
         ink: 0x111419, inkSecondary: 0x525A66,
         signal: 0x0072D0, signalForeground: 0xF8FBFE, signalFill: 0xD8EEFF,
@@ -180,7 +180,7 @@ public struct CustomThemeModeColors: Codable, Equatable, Sendable {
     )
 
     public static let defaultDark = CustomThemeModeColors(
-        canvas: 0x090B0E, card: 0x1A1D22, glassChrome: 0x111418, well: 0x23272F,
+        canvas: 0x090B0E, card: 0x1A1D22, glassChrome: 0x090B0E, well: 0x22262E,
         border: 0x2C303A, borderStrong: 0x434956,
         ink: 0xF3F5F8, inkSecondary: 0xA2AAB6,
         signal: 0x18A4FF, signalForeground: 0x061018, signalFill: 0x102E45,

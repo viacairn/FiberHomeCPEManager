@@ -67,13 +67,13 @@ public struct DesktopOverviewView: View {
                     // Band 1: Unified Carrier + Dual-WAN + Live Pulse Ribbon
                     unifiedLinkRibbon(compact: compact)
 
-                    // Band 2: Interactive Live Traffic Graph + Core Vitals
+                    // Band 2: Interactive Live Traffic Graph + Data Usage & Signal Quality
                     if compact {
                         VStack(spacing: 10) {
                             OverviewTrafficHeroCard(model: model)
                             HStack(alignment: .top, spacing: 10) {
                                 dataUsageCard
-                                signalAndHardwareCard
+                                signalQualityCard
                             }
                             .fixedSize(horizontal: false, vertical: true)
                         }
@@ -83,7 +83,7 @@ public struct DesktopOverviewView: View {
                                 .frame(maxWidth: .infinity)
                             VStack(spacing: 10) {
                                 dataUsageCard
-                                signalAndHardwareCard
+                                signalQualityCard
                             }
                             .frame(width: min(312, max(268, geo.size.width * 0.34)))
                         }
@@ -266,38 +266,16 @@ public struct DesktopOverviewView: View {
             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(LiquidTokens.border, lineWidth: 0.6))
     }
 
-    // MARK: - Band 2 Right Column: Data Usage & Signal/Hardware Vitals
+    // MARK: - Band 2 Right Column: Data Usage & Signal Quality
 
     private var dataUsageCard: some View {
         let today = data.isLive ? MetricFormatter.bytes(data.snapshot?.todayBytes) : nil
         let month = data.isLive ? MetricFormatter.bytes(data.snapshot?.monthBytes) : nil
-        let rawShare: Double? = {
-            guard data.isLive,
-                  let t = data.snapshot?.todayBytes,
-                  let m = data.snapshot?.monthBytes, m > 0 else { return nil }
-            return min(1, max(0, t / m))
-        }()
-        let barFraction: Double = {
-            guard let rawShare, rawShare > 0 else { return 0 }
-            return min(1, max(0.04, rawShare))
-        }()
 
-        return LiquidCard(padding: 13, spacing: 9, fillHeight: true) {
-            HStack(spacing: 6) {
-                Text(L10n.t("流量统计", "Data Usage"))
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(LiquidTokens.ink)
-                Spacer()
-                if let rawShare {
-                    Text(L10n.t("今日占 \(String(format: "%.1f%%", rawShare * 100))",
-                                "\(String(format: "%.1f%%", rawShare * 100)) today"))
-                        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(LiquidTokens.inkSecondary)
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 2)
-                        .background(LiquidTokens.well, in: Capsule())
-                }
-            }
+        return LiquidCard(padding: 12, spacing: 8) {
+            Text(L10n.t("流量统计", "Data Usage"))
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(LiquidTokens.ink)
 
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2.5) {
@@ -345,27 +323,29 @@ public struct DesktopOverviewView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            RFGaugeMeter(fraction: barFraction, tint: LiquidTokens.signal, height: 4.5)
         }
     }
 
-    private var signalAndHardwareCard: some View {
+    private var signalQualityCard: some View {
         let rsrpNum = MetricFormatter.number(data.radio.rsrp)
         let rsrpQuality = SignalQuality.rsrp(rsrpNum)
         let rsrpText = FieldFormat.dbm(data.radio.rsrp)
+        let rsrqText = FieldFormat.db(data.radio.rsrq)
         let sinrText = FieldFormat.db(data.radio.sinr)
+        let rssiText = FieldFormat.dbm(data.radio.rssi)
 
-        return LiquidCard(padding: 13, spacing: 9, fillHeight: true) {
+        return LiquidCard(padding: 12, spacing: 8, fillHeight: true) {
             HStack(spacing: 6) {
-                Text(L10n.t("信号与硬件", "Signal & Hardware"))
+                Text(data.shouldShowCellularSummary
+                     ? L10n.t("无线信号", "Signal Quality")
+                     : L10n.t("上行链路", "Uplink Status"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(LiquidTokens.ink)
                 Spacer()
                 if data.shouldShowCellularSummary {
                     Button(action: onOpenCellular) {
                         HStack(spacing: 2.5) {
-                            Text(L10n.t("射频工程", "RF Bench"))
+                            Text(L10n.t("蜂窝网络", "Cellular"))
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 8, weight: .bold))
                         }
@@ -376,22 +356,14 @@ public struct DesktopOverviewView: View {
 
             if data.shouldShowCellularSummary {
                 Button(action: onOpenCellular) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 5.5) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text("RSRP")
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(LiquidTokens.inkTertiary)
                             Text(rsrpText ?? "—")
-                                .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                                .font(.system(size: 14, weight: .bold).monospacedDigit())
                                 .foregroundStyle(rsrpText == nil ? LiquidTokens.inkTertiary : LiquidTokens.ink)
-                            Text("·")
-                                .foregroundStyle(LiquidTokens.inkTertiary)
-                            Text("SINR")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(LiquidTokens.inkTertiary)
-                            Text(sinrText ?? "—")
-                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(sinrText == nil ? LiquidTokens.inkTertiary : LiquidTokens.inkSecondary)
                             Spacer(minLength: 4)
                             Text(qualityLabel(level: rsrpQuality.level, hasValue: rsrpText != nil))
                                 .font(.system(size: 10, weight: .semibold))
@@ -408,23 +380,25 @@ public struct DesktopOverviewView: View {
                 .buttonStyle(.plain)
 
                 LiquidSeparator()
-            }
 
-            HStack(spacing: 0) {
-                compactVitalCell(
-                    label: L10n.t("运行时间", "Uptime"),
-                    value: data.uptimeText ?? "—"
-                )
-                Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 26)
-                compactVitalCell(
-                    label: L10n.t("模组温度", "Temp"),
-                    value: data.snapshot?.temperature.map { "\($0) °C" } ?? "—"
-                )
-                Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 26)
-                compactVitalCell(
-                    label: L10n.t("散热风扇", "Fan"),
-                    value: data.isLive ? (model.settings?.fan?.title ?? "—") : "—"
-                )
+                HStack(spacing: 0) {
+                    compactVitalCell(label: "RSRQ", value: rsrqText ?? "—")
+                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 24)
+                    compactVitalCell(label: "SINR", value: sinrText ?? "—")
+                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 24)
+                    compactVitalCell(label: "RSSI", value: rssiText ?? "—")
+                }
+            } else {
+                HStack(spacing: 0) {
+                    compactVitalCell(label: L10n.t("当前模式", "Mode"), value: data.isLive ? data.uplink.title : "—")
+                    Rectangle().fill(LiquidTokens.border).frame(width: 0.75, height: 24)
+                    compactVitalCell(
+                        label: L10n.t("以太网口", "Ethernet"),
+                        value: data.isLive
+                            ? (data.ethernetConnected ? L10n.t("已接入", "Connected") : L10n.t("未接入", "Unplugged"))
+                            : "—"
+                    )
+                }
             }
         }
     }
@@ -517,8 +491,7 @@ public struct DesktopOverviewView: View {
                     }
                 }
                 .padding(.horizontal, 13)
-                .padding(.vertical, 9)
-                .background(LiquidTokens.well.opacity(0.35))
+                .padding(.vertical, 8)
 
                 ForEach(topClients) { device in
                     LiquidSeparator()
@@ -557,7 +530,7 @@ public struct DesktopOverviewView: View {
                                 .background(style.iconBackground, in: Capsule())
                         }
                         .padding(.horizontal, 13)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 6.5)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -685,7 +658,7 @@ public struct DesktopOverviewView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 8.5)
 
                     if thread.id != recentThreads.last?.id {
                         LiquidSeparator(leadingInset: 48, trailingInset: 10)
@@ -767,7 +740,7 @@ private struct OverviewTrafficHeroCard: View {
         let dlPeak = samples.map(\.downloadBps).max().flatMap { MetricFormatter.bitRate($0) }
         let ulPeak = samples.map(\.uploadBps).max().flatMap { MetricFormatter.bitRate($0) }
 
-        LiquidCard(padding: 14, spacing: 10, fillHeight: true) {
+        LiquidCard(padding: 13, spacing: 9, fillHeight: true) {
             // Card Header + Legend
             HStack(spacing: 8) {
                 Text(L10n.t("实时网络流量", "Live Network Traffic"))
@@ -838,7 +811,7 @@ private struct OverviewTrafficHeroCard: View {
                 samples: data.isLive ? samples : [],
                 downloadColor: LiquidTokens.trafficDownload,
                 uploadColor: LiquidTokens.trafficUpload,
-                height: 146,
+                height: 112,
                 hoveredIndex: $hoveredIndex
             )
         }

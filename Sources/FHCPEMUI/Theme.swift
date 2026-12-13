@@ -22,9 +22,9 @@ public enum Theme {
     public static let tabBarGap: CGFloat = 10
     public static let tabBarBottomInset: CGFloat = 14
 
-    /// Formal Desktop macOS window dimensions (tightly fitted to 5 consolidated workspaces).
+    /// Formal Desktop macOS window dimensions (tightly fitted to Home without excess bottom void).
     public static let desktopDefaultWidth: CGFloat = 1056
-    public static let desktopDefaultHeight: CGFloat = 730
+    public static let desktopDefaultHeight: CGFloat = 608
     public static let desktopMinWidth: CGFloat = 860
     public static let desktopMinHeight: CGFloat = 560
     public static let desktopSidebarWidth: CGFloat = 204

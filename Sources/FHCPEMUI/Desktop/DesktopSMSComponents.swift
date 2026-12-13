@@ -20,13 +20,12 @@ struct SMSMessageBubble: View {
                     .padding(.vertical, 8.5)
                     .background(
                         bubbleShape
-                            .fill(message.isSent ? LiquidTokens.signal : LiquidTokens.cardProminent)
-                            .shadow(color: LiquidTokens.shadow, radius: 3, x: 0, y: 1)
+                            .fill(message.isSent ? LiquidTokens.signal : LiquidTokens.canvasOpaque)
                     )
                     .overlay(
                         bubbleShape.strokeBorder(
                             message.isSent ? LiquidTokens.specularTop.opacity(0.25) : LiquidTokens.border,
-                            lineWidth: 0.85
+                            lineWidth: 0.75
                         )
                     )
                     .foregroundStyle(message.isSent ? LiquidTokens.signalForeground : LiquidTokens.ink)

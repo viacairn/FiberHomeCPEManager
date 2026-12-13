@@ -491,7 +491,7 @@ private struct SidebarRouterIdentityCard: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 10)
-        .background(LiquidTokens.well.opacity(0.58), in: shape)
+        .background(LiquidTokens.card, in: shape)
         .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
     }
 }
@@ -567,7 +567,7 @@ private struct SidebarQuickSpecsCard: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
-        .background(LiquidTokens.well.opacity(0.48), in: shape)
+        .background(LiquidTokens.card, in: shape)
         .overlay(shape.strokeBorder(LiquidTokens.border, lineWidth: 0.75))
     }
 

@@ -118,10 +118,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let window = DesktopShellView(model: store.model).makeWindow()
         window.delegate = self
-        if !window.setFrameUsingName("FiberHomeCPEManagerDesktopWindowV5") {
+        if !window.setFrameUsingName("FiberHomeCPEManagerDesktopWindowV6") {
             window.center()
         }
-        window.setFrameAutosaveName("FiberHomeCPEManagerDesktopWindowV5")
+        window.setFrameAutosaveName("FiberHomeCPEManagerDesktopWindowV6")
         self.desktopWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

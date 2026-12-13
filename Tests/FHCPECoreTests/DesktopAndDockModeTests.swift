@@ -204,6 +204,8 @@ import Foundation
             let palette = LiquidThemePalette.palette(for: preset)
             #expect(palette.light.card == palette.light.cardProminent)
             #expect(palette.dark.card == palette.dark.cardProminent)
+            #expect(palette.light.glassChrome == palette.light.canvas)
+            #expect(palette.dark.glassChrome == palette.dark.canvas)
             #expect(DesktopSettingsSheet.contrastRatio(palette.light.ink, palette.light.card) >= 4.5)
             #expect(DesktopSettingsSheet.contrastRatio(palette.dark.ink, palette.dark.card) >= 4.5)
             #expect(DesktopSettingsSheet.contrastRatio(palette.light.inkSecondary, palette.light.card) >= 4.5)

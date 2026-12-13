@@ -9,40 +9,14 @@ import FHCPECore
 /// refracts tangible depth in both Light and Dark appearances.
 public struct LiquidCanvasBackdrop: View {
     public var material: NSVisualEffectView.Material
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(material: NSVisualEffectView.Material = .underWindowBackground) {
         self.material = material
     }
 
     public var body: some View {
-        ZStack {
-            if !reduceTransparency {
-                VisualEffectBackground(material: material)
-            }
-            (reduceTransparency ? LiquidTokens.canvasOpaque : LiquidTokens.canvas)
-
-            // Dual-lobe optical ambient glow — subtle enough for dense data legibility,
-            // luminous enough to give Liquid Glass surfaces depth and sheen.
-            GeometryReader { geo in
-                ZStack {
-                    RadialGradient(
-                        colors: [LiquidTokens.ambientTeal, .clear],
-                        center: .init(x: 0.16, y: 0.08),
-                        startRadius: 10,
-                        endRadius: max(geo.size.width, geo.size.height) * 0.72
-                    )
-                    RadialGradient(
-                        colors: [LiquidTokens.ambientSapphire, .clear],
-                        center: .init(x: 0.88, y: 0.92),
-                        startRadius: 10,
-                        endRadius: max(geo.size.width, geo.size.height) * 0.68
-                    )
-                }
-            }
-            .allowsHitTesting(false)
-        }
-        .ignoresSafeArea()
+        LiquidTokens.canvasOpaque
+            .ignoresSafeArea()
     }
 }
 
